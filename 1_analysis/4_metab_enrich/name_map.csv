@@ -1,0 +1,35 @@
+Query,Match,HMDB,PubChem,KEGG,SMILES,Comment
+4-Hydroxybenzoic Acid,4-Hydroxybenzoic acid,HMDB0000500,135,C00156,OC(=O)C1=CC=C(O)C=C1,1
+Ser-Phe-Ala,NA,NA,NA,NA,NA,0
+Ser-Leu,Serylleucine,HMDB0029043,7015694,NA,CC(C)C[C@H](NC(=O)[C@@H](N)CO)C(O)=O,1
+Gly-Glu,Glycyl-Glutamate,HMDB0028840,306108,NA,NCC(=O)NC(CCC(O)=O)C(O)=O,1
+Glu-Val,Glutamylvaline,HMDB0028832,6992567,NA,CC(C)[C@H](NC(=O)[C@@H](N)CCC(O)=O)C(O)=O,1
+Ile-Leu,Isoleucyl-Leucine,HMDB0028911,13817313,NA,CCC(C)C(N)C(=O)NC(CC(C)C)C(O)=O,1
+Leu-Ile,Leucyl-Isoleucine,HMDB0028932,435718,NA,CCC(C)C(NC(=O)C(N)CC(C)C)C(O)=O,1
+LPC(O-16:0/2:0),NA,NA,NA,NA,NA,0
+L-Aspartic Acid,L-Aspartic acid,HMDB0000191,5960,C00049,N[C@@H](CC(O)=O)C(O)=O,1
+Leu-Ala,Leucylalanine,HMDB0028922,81721,NA,CC(C)C[C@H](N)C(=O)N[C@@H](C)C(O)=O,1
+Ile-Ala,Isoleucyl-Alanine,HMDB0028900,5246009,NA,CCC(C)C(N)C(=O)NC(C)C(O)=O,1
+Phe-Val,Phenylalanylvaline,HMDB0029008,7359121,NA,CC(C)[C@H](NC(=O)[C@@H](N)CC1=CC=CC=C1)C(O)=O,1
+S-Adenosylhomocysteine,S-Adenosylhomocysteine,HMDB0000939,439155,C00021,N[C@@H](CCSC[C@H]1O[C@H]([C@H](O)[C@@H]1O)N1C=NC2=C1N=CN=C2N)C(O)=O,1
+N-(1-Deoxy-1-fructosyl)phenylalanine,NA,NA,NA,NA,NA,0
+Ile-Pro-Ile,NA,NA,NA,NA,NA,0
+LPC O-16:0,NA,NA,NA,NA,NA,0
+L-Asparagine,L-Asparagine,HMDB0000168,6267,C00152,N[C@@H](CC(N)=O)C(O)=O,1
+L-Glutamic Acid,Glutamic acid,HMDB0000148,33032,C00025,N[C@@H](CCC(O)=O)C(O)=O,1
+TXB2,Thromboxane B2,HMDB0003252,5283137,C05963,CCCCC[C@H](O)\C=C\[C@H]1OC(O)C[C@H](O)[C@@H]1C\C=C/CCCC(O)=O,1
+Gly-Val,Glycylvaline,HMDB0028854,2724807,NA,CC(C)[C@H](NC(=O)CN)C(O)=O,1
+L-Ornithine,Ornithine,HMDB0000214,6262,C00077,NCCC[C@H](N)C(O)=O,1
+Ureidosuccinic acid,Ureidosuccinic acid,HMDB0000828,93072,C00438,NC(=O)N[C@@H](CC(O)=O)C(O)=O,1
+Glu-Leu,Glutaminylleucine,HMDB0028801,44232492,NA,CC(C)C[C@H](NC(=O)[C@@H](N)CCC(N)=O)C(O)=O,1
+Thr-Phe,Threonylphenylalanine,HMDB0029068,7010579,NA,C[C@@H](O)[C@H](N)C(=O)N[C@@H](CC1=CC=CC=C1)C(O)=O,1
+2-Methylglutaric Acid,2-Methylglutaric acid,HMDB0000422,12046,C02930,CC(CCC(O)=O)C(O)=O,1
+Ala-Ser,Alanylserine,HMDB0028696,1549432,NA,C[C@H](N)C(=O)N[C@@H](CO)C(O)=O,1
+Pro-Ser,Prolyl-Serine,HMDB0029026,18218236,NA,OCC(NC(=O)C1CCCN1)C(O)=O,1
+Arg-Pro,Arginylproline,HMDB0028717,151003,NA,N[C@@H](CCCNC(N)=N)C(=O)N1CCC[C@H]1C(O)=O,1
+Tyr-Ser,Tyrosyl-Serine,HMDB0029114,18218253,NA,NC(CC1=CC=C(O)C=C1)C(=O)NC(CO)C(O)=O,1
+Trp-Gly,Tryptophyl-Glycine,HMDB0029083,263471,NA,NC(CC1=CNC2=C1C=CC=C2)C(=O)NCC(O)=O,1
+D-Ornithine,D-Ornithine,HMDB0003374,71082,C00515,NCCC[C@@H](N)C(O)=O,1
+L-Cystine,L-Cystine,HMDB0000192,67678,C00491,N[C@@H](CSSC[C@H](N)C(O)=O)C(O)=O,1
+gamma-Glutamylcysteine,gamma-Glutamylcysteine,HMDB0001049,123938,C00669,N[C@@H](CCC(=O)N[C@@H](CS)C(O)=O)C(O)=O,1
+L-Tyrosine,L-Tyrosine,HMDB0000158,6057,C00082,N[C@@H](CC1=CC=C(O)C=C1)C(O)=O,1
