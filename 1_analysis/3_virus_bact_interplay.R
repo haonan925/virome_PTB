@@ -16,22 +16,63 @@ library(patchwork)
 source('help_func.R')
 select = dplyr::select
 
+# Host set enrichment analysis ------------------------------------------------
+library(fgsea)
+vdata = readRDS('data/virome_mixed_relab.rds')
+vlist = names(vdata %>% select(contains('contig')))
+hostinfo = fread('data/hostinfo_iphop.txt')
+# format bacterial name
+hostinfo = hostinfo %>% 
+  mutate(host_name = ifelse(is.na(SILVA_genus)|nchar(SILVA_genus)==0,genus,SILVA_genus)) %>% 
+  mutate(host_name = str_remove(host_name, '^g__')) %>% 
+  mutate(host_name = ifelse(is.na(host_name)|nchar(host_name)==0,'Unassigned',host_name)) %>%
+  mutate(host_name = case_match(host_name, 'Burkholderia-Caballeronia-Paraburkholderia'~'Burkholderia',
+                                'Escherichia-Shigella'~'Escherichia', 'Methylobacterium-Methylorubrum'~'Methylobacterium',
+                                .default = host_name)) %>% 
+  select(contig.id, host_name, genus:SILVA_lineage)
+hostinfo = data.frame(contig.id = vlist) %>% left_join(hostinfo) %>% 
+  mutate(host_name = ifelse(is.na(host_name)|nchar(host_name)==0,'Unassigned',host_name)) %>% 
+  arrange(host_name)
+
+# NES and pval
+vdiff = read.xlsx('results/diff_contigs_preterm_mixed.xlsx')
+pathways = split(hostinfo$contig.id, hostinfo$host_name)
+set.seed(2026)
+gsea_results = c()
+for (t in c('T1', 'T2', 'T3')) {
+  cat("Running HSEA for period:", t, "\n")
+  df_tmp = vdiff %>% filter(period == t)
+  df_tmp = df_tmp %>% mutate(z_score = abs(beta) / se) %>%
+    filter(!is.na(z_score) & !is.infinite(z_score))
+  ranks = df_tmp$z_score
+  names(ranks) = df_tmp$exposure
+  ranks = sort(ranks, decreasing = TRUE)
+  fgseaRes = fgseaMultilevel(
+    pathways = pathways,
+    stats    = ranks,
+    scoreType = 'pos', # abs Z-score
+    minSize  = 2,
+    maxSize  = 1000,
+    nPermSimple = 10000,
+    nproc = 4
+  )
+  gsea_results = rbind(gsea_results, fgseaRes %>% mutate(period = t, .before=1))
+}
+saveRDS(gsea_results, 'results/gsea_nosign_contig_host.rds')
+
 # Associations between bacterial genera and PTB --------------------------------------
 vdata = readRDS('data/virome_mixed_relab.rds')
 bdata = readRDS('data/16s_clr.rds')
 hostinfo = fread('data/hostinfo_iphop.txt')
-binfo = fread('data/g_genus_new.txt')
+binfo = fread('data/g_genus.txt')
 id_info = readRDS('data/id_cov_long.rds')
 datac = id_info %>% left_join(vdata %>% select(-group)) %>% left_join(bdata)
-# bacterial genera with 16S data
-glist=c("g__Agathobacter", "g__Alistipes", "g__Alloprevotella",
-        "g__Bacteroides", "g__Bifidobacterium", "g__Blautia",
-        "g__Butyricicoccus", "g__Eggerthella", "g__Eubacterium",
-        "g__Faecalibacterium", "g__Lachnospira", "g__Megamonas",
-        "g__Odoribacter", "g__Parabacteroides", "g__Phascolarctobacterium",
-        "g__Prevotella", "g__Pseudomonas", "g__Rhodococcus",
-        "g__Roseburia", "g__Rothia", "g__Ruminococcus",
-        "g__Streptococcus", "g__Burkholderia-Caballeronia-Paraburkholderia", "g__Escherichia-Shigella") #24
+# HSEA-enriched bacterial genus
+gsea_rlt = readRDS('results/gsea_nosign_contig_host.rds')
+glist = gsea_rlt %>% filter(padj < 0.1) %>% pull(pathway) %>% unique()
+glist = paste0('g__',case_match(glist, 'Burkholderia'~'Burkholderia-Caballeronia-Paraburkholderia',
+                                'Escherichia'~'Escherichia-Shigella', 
+                                'Methylobacterium'~'Methylobacterium-Methylorubrum', .default = glist))
 # check for prevalence and mean relative abundance
 bdata_relab = readRDS('data/16s_relab.rds') %>% select(-c(1:4))
 abund_tab = data.frame(ID = colnames(bdata_relab),
@@ -46,16 +87,16 @@ abund_tab = data.frame(ID = colnames(bdata_relab),
 abund_tab = abund_tab %>% left_join(binfo %>% select(ID, genus=genus2)) %>% 
   filter(genus %in% glist) %>% relocate(genus, .after = ID)
 # write.xlsx(abund_tab, 'results/genus_abundance_table.xlsx')
-# Pseudomonas and Rhodococcus are very rare
 
-glist = unique(binfo %>% select(genus2, ID)) %>% 
-  filter(genus2 %in% glist) %>% 
+glist = binfo %>% select(genus, ID) %>%
+  filter(genus %in% glist) %>%
   filter(ID %in% names(bdata))
 datac$group = factor(datac$group, levels = c('Term','Preterm'))
 
 # single period
 rlt = c()
-cov_name = c('age','BMI_prep', 'wk','smk','drk','no_inflam_prep')
+cov_name = c('wk','age','BMI_prep','parity','smk','drk','no_inflam_prep',"cat_carbo",
+             "cat_meat","cat_egg","cat_dairy","cat_vege","cat_fruit", "transit_grp2")
 for (t in c('T1','T2','T3')){
   for (microi in glist$ID) {
     datac_new = datac %>% filter(period == t) %>% data.frame()
@@ -73,7 +114,8 @@ for (t in c('T1','T2','T3')){
 # pooled LMM
 library(lme4)
 library(lmerTest)
-cov_name = c('age','BMI_prep','wk','smk','drk','no_inflam_prep','period')
+cov_name = c('wk','age','BMI_prep','parity','smk','drk','no_inflam_prep',"cat_carbo",
+             "cat_meat","cat_egg","cat_dairy","cat_vege","cat_fruit", "transit_grp2")
 for (microi in glist$ID) {
   rule = as.formula(paste0(microi,'~(1|id) + group +',str_flatten(cov_name,'+')))
   fit = lmer(rule, data = datac, REML = F)
@@ -88,31 +130,28 @@ rlt = rlt %>% left_join(unique(binfo %>% select(genus2, ID)), by=c('exposure'='I
   mutate(pv_FWER = p.adjust(pv, 'bonferroni'),
          pv_FDR = p.adjust(pv, 'BH')) %>% 
   ungroup()
-write.xlsx(rlt, 'results/diff_16s_preterm_clr_iphop.xlsx')
+write.xlsx(rlt, 'results/diff_16s_preterm_clr_iphop_nosign.xlsx')
 
 # Bact-virus partial Pearson correlations ----------------------------------------
-vdata = readRDS('data/virome_mixed_relab.rds')
+vdata = readRDS('data/virome_asinsqrtz_relab.rds')
 bdata = readRDS('data/16s_clr.rds')
 hostinfo = fread('data/hostinfo_iphop.txt')
-binfo = fread('data/g_genus_new.txt')
+binfo = fread('data/g_genus.txt')
 id_info = readRDS('data/id_cov_long.rds')
 datac = id_info %>% left_join(vdata %>% select(-group)) %>% left_join(bdata)
-# differential viral contigs
-rlt_pool = read.xlsx('results/diff_contigs_preterm_mixed.xlsx')
-rlt_pool = rlt_pool %>% filter(pv_FDR < 0.2) %>% rename(contig.id=exposure)
-vlist = unique(rlt_pool %>% pull(contig.id))  # 170 contigs
+# HSEA-enriched & differential bacterial genus
+glist = read.xlsx('results/diff_16s_preterm_clr_iphop_nosign.xlsx')
+glist = glist %>% filter(pv < 0.05) %>% pull(genus) %>% unique()
+# HSEA leading edge viral contigs
+gsea_rlt = readRDS('results/gsea_nosign_contig_host.rds')
+gsea_rlt = gsea_rlt %>% filter(padj < 0.1)
+vlist = unique(unlist(gsea_rlt$leadingEdge))
 vlist = list(T1 = vlist, T2 = vlist, T3 = vlist)
-# differential bacterial hosts
-glist = c('g__Bifidobacterium','g__Burkholderia-Caballeronia-Paraburkholderia',
-          'g__Blautia','g__Streptococcus', 'g__Bacteroides',
-          'g__Escherichia-Shigella', 'g__Agathobacter', 'g__Alistipes','g__Prevotella')
+
 hostlist = do.call(rbind, lapply(vlist, function(x){
-  hostinfo %>% 
-    mutate(genus2 = case_match(genus2, 'g__Burkholderia'~'g__Burkholderia-Caballeronia-Paraburkholderia',
-                               'g__Escherichia'~'g__Escherichia-Shigella', .default = genus2)) %>% 
-    filter(genus2 %in% glist) %>% 
+  hostinfo %>% filter(SILVA_genus %in% glist) %>% 
     filter(contig.id %in% x) %>%
-    select(genus=genus2, contains('contig')) %>% 
+    select(genus=SILVA_genus, contig.id) %>% 
     arrange(genus) %>% 
     left_join(binfo %>% select(genus, gid=ID)) %>% 
     relocate(gid, .before = 1) %>% 
@@ -124,7 +163,8 @@ table(hostlist %>% select(genus, period))
 # Concurrent associations & testing for temporal variation/trends
 library(pbkrtest)
 rlt = c()
-cov_name = c('age','BMI_prep','smk','drk','no_inflam_prep')
+cov_name = c('wk','age','BMI_prep','parity','smk','drk','no_inflam_prep',"cat_carbo",
+             "cat_meat","cat_egg","cat_dairy","cat_vege","cat_fruit", "transit_grp2")
 datac = datac %>% data.frame() %>% 
   mutate(wt = ifelse(group=='Preterm', 314/6983/0.5, (1 - 314/6983)/0.5)) %>% 
   group_by(period) %>% 
@@ -153,7 +193,8 @@ for (bact_i in glist){
 
 # period-specific correlations
 cor_all = c()
-cov_name = c('age','BMI_prep','smk','drk','no_inflam_prep','wk')
+cov_name = c('wk','age','BMI_prep','parity','smk','drk','no_inflam_prep',"cat_carbo",
+             "cat_meat","cat_egg","cat_dairy","cat_vege","cat_fruit", "transit_grp2")
 for (i in c('T1','T2','T3')){
   for (j in c('T1','T2','T3')){
     if (i != j) next
@@ -194,26 +235,23 @@ write.xlsx(cor_all, 'results/diff_contig_16shost_correlation_eachperiod.xlsx')
 vdata = readRDS('data/virome_relab.rds')
 bdata = readRDS('data/16s_clr.rds')
 hostinfo = fread('data/hostinfo_iphop.txt')
-binfo = fread('data/g_genus_new.txt')
+binfo = fread('data/g_genus.txt')
 id_info = readRDS('data/id_cov_long.rds')
 datac = id_info %>% left_join(vdata %>% select(-group)) %>% left_join(bdata)
 
-# differential viral contigs
-rlt_pool = read.xlsx('results/diff_contigs_preterm_mixed.xlsx')
-rlt_pool = rlt_pool %>% filter(pv_FDR < 0.2) %>% rename(contig.id=exposure)
-vlist = unique(rlt_pool %>% pull(contig.id))
+# HSEA-enriched & differential bacterial genus
+glist = read.xlsx('results/diff_16s_preterm_clr_iphop_nosign.xlsx')
+glist = glist %>% filter(pv < 0.05) %>% pull(genus) %>% unique()
+# GSEA leading edge viral contigs
+gsea_rlt = readRDS('results/gsea_nosign_contig_host.rds')
+gsea_rlt = gsea_rlt %>% filter(padj < 0.1)
+vlist = unique(unlist(gsea_rlt$leadingEdge))
 vlist = list(T1 = vlist, T2 = vlist, T3 = vlist)
-# differential bacterial hosts
-glist = c('g__Bifidobacterium','g__Eubacterium','g__Burkholderia-Caballeronia-Paraburkholderia',
-          'g__Blautia','g__Streptococcus', 'g__Rothia', 'g__Bacteroides',
-          'g__Escherichia-Shigella', 'g__Agathobacter', 'g__Alistipes','g__Prevotella')
+
 hostlist = do.call(rbind, lapply(vlist, function(x){
-  hostinfo %>% 
-    mutate(genus2 = case_match(genus2, 'g__Burkholderia'~'g__Burkholderia-Caballeronia-Paraburkholderia',
-                               'g__Escherichia'~'g__Escherichia-Shigella', .default = genus2)) %>% 
-    filter(genus2 %in% glist) %>% 
+  hostinfo %>% filter(SILVA_genus %in% glist) %>% 
     filter(contig.id %in% x) %>%
-    select(genus=genus2, contains('contig')) %>% 
+    select(genus=SILVA_genus, contig.id) %>% 
     arrange(genus) %>% 
     left_join(binfo %>% select(genus, gid=ID)) %>% 
     relocate(gid, .before = 1) %>% 
@@ -291,25 +329,22 @@ library(glmnet)
 vdata = readRDS('data/virome_mixed_relab.rds')
 bdata = readRDS('data/16s_clr.rds')
 hostinfo = fread('data/hostinfo_iphop.txt')
-binfo = fread('data/g_genus_new.txt')
+binfo = fread('data/g_genus.txt')
 id_info = readRDS('data/id_cov_long.rds')
 datac = id_info %>% left_join(vdata %>% select(-group)) %>% left_join(bdata)
-# differential viral contigs
-rlt_pool = read.xlsx('results/diff_contigs_preterm_mixed.xlsx')
-rlt_pool = rlt_pool %>% filter(pv_FDR < 0.2) %>% rename(contig.id=exposure)
-vlist = unique(rlt_pool %>% pull(contig.id))
+# HSEA-enriched & differential bacterial genus
+glist = read.xlsx('results/diff_16s_preterm_clr_iphop_nosign.xlsx')
+glist = glist %>% filter(pv < 0.05) %>% pull(genus) %>% unique()
+# GSEA leading edge viral contigs
+gsea_rlt = readRDS('results/gsea_nosign_contig_host.rds')
+gsea_rlt = gsea_rlt %>% filter(padj < 0.1)
+vlist = unique(unlist(gsea_rlt$leadingEdge))
 vlist = list(T1 = vlist, T2 = vlist, T3 = vlist)
-# differential bacterial hosts
-glist = c('g__Bifidobacterium','g__Eubacterium','g__Burkholderia-Caballeronia-Paraburkholderia',
-          'g__Blautia','g__Streptococcus', 'g__Rothia', 'g__Bacteroides',
-          'g__Escherichia-Shigella', 'g__Agathobacter', 'g__Alistipes','g__Prevotella')
+
 hostlist = do.call(rbind, lapply(vlist, function(x){
-  hostinfo %>% 
-    mutate(genus2 = case_match(genus2, 'g__Burkholderia'~'g__Burkholderia-Caballeronia-Paraburkholderia',
-                               'g__Escherichia'~'g__Escherichia-Shigella', .default = genus2)) %>% 
-    filter(genus2 %in% glist) %>% 
+  hostinfo %>% filter(SILVA_genus %in% glist) %>% 
     filter(contig.id %in% x) %>%
-    select(genus=genus2, contains('contig')) %>% 
+    select(genus=SILVA_genus, contig.id) %>% 
     arrange(genus) %>% 
     left_join(binfo %>% select(genus, gid=ID)) %>% 
     relocate(gid, .before = 1) %>% 

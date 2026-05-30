@@ -1,5 +1,5 @@
 ##############################################################################
-# Analyses in Fig 5
+# Analyses in Fig 5 and S9
 # Integrated analysis of omic features and blood cell profiles.
 ##############################################################################
 library(dplyr)
@@ -33,17 +33,20 @@ minfo = minfo %>% mutate(Class.I = str_to_sentence(Class.I)) %>%
 hostinfo = fread('data/hostinfo_iphop.txt')
 binfo = fread('data/g_genus_new.txt')
 
-# omic features list
-df = read.xlsx('results/diff_metabolite_preterm_logz.xlsx')
-mlist = df %>% filter(pv_FDR<0.05) %>% pull(exposure) %>% unique()
-rlt_pool = read.xlsx('results/diff_contigs_preterm_mixed.xlsx')
-rlt_pool = rlt_pool %>% filter(pv_FDR < 0.2) %>% rename(contig.id=exposure)
-vlist = unique(rlt_pool %>% pull(contig.id))
+# PTB-associated multi-omics biomarker
+mdiff = read.xlsx('results/diff_metabolite_preterm_logz.xlsx')
+mlist = mdiff %>% filter(pv_FDR<0.05) %>% pull(exposure) %>% unique()
+# HSEA/FDR virus
+gsea_rlt = readRDS('results/gsea_nosign_contig_host.rds')
+gsea_rlt = gsea_rlt %>% filter(padj < 0.1) %>% 
+  filter(pathway %in% c('Klebsiella','Prevotella','Actinomyces','Colidextribacter','Subdoligranulum'))
+vdiff = read.xlsx('results/diff_contigs_preterm_mixed.xlsx')
+vlist = union(unlist(gsea_rlt$leadingEdge), vdiff %>% filter(pv_FDR<0.05) %>% pull(exposure))
+# HSEA/FDR bact
 bdiff = read.xlsx('results/diff_16s_preterm_clr_iphop_all.xlsx')
-glist = bdiff %>% filter(pv_FDR<0.2) %>% pull(exposure) %>% unique()
-blood_list = c("WBC","MONO","MONO_pct","LYM","LYM_pct",
-               "NEU","NEU_pct","ALY","ALY_pct",
-               "PLT", "NLR","PLR","MLR","LLR","SII","SIRI")
+glist = union(c('g10', 'g94', 'g70', 'g129','g9'), bdiff %>% filter(pv_FDR<0.05) %>% pull(exposure))
+blood_list = c("WBC","MONO","MONO_pct","LYM","LYM_pct","NEU","NEU_pct","ALY","ALY_pct",
+               "PLT", "NLR","PLR","MLR","SII","SIRI")
 
 datac = id_info %>% 
   left_join(blood_data %>% select(id,period, all_of(blood_list))) %>% 
@@ -64,7 +67,8 @@ data_merge = datac %>% data.frame() %>%
 data_merge$group = as.numeric(data_merge$group == 'Preterm')
 # single period
 rlt = c()
-cov_name = c('age','BMI_prep', 'wk','smk','drk','no_inflam_prep')
+cov_name = c('wk','age','BMI_prep','parity','smk','drk','no_inflam_prep',"cat_carbo",
+             "cat_meat","cat_egg","cat_dairy","cat_vege","cat_fruit", "transit_grp2")
 for (t in c('T1','T2','T3')){
   for (microi in blood_list) {
     datac_new = data_merge %>% filter(period == t) %>% data.frame()
@@ -78,7 +82,8 @@ for (t in c('T1','T2','T3')){
   }
 }
 # pooled LMM
-cov_name = c('age','BMI_prep','wk','smk','drk','no_inflam_prep','period')
+cov_name = c('wk','age','BMI_prep','parity','smk','drk','no_inflam_prep',"cat_carbo",
+             "cat_meat","cat_egg","cat_dairy","cat_vege","cat_fruit", "transit_grp2")
 for (microi in blood_list) {
   rule = as.formula(paste0(microi,'~(1|id) + group +',str_flatten(cov_name,'+')))
   fit = lmer(rule, data = data_merge, REML = F)
@@ -99,54 +104,53 @@ write.xlsx(rlt, 'results/diff_blood_count_preterm_logz.xlsx')
 pair_list = expand.grid(blood_name = blood_list, 
                         omics_name = c(mlist, glist, vlist), 
                         stringsAsFactors = F)
-cov_name = c('age','BMI_prep','smk','drk','no_inflam_prep','wk')
+cov_name = c('wk','age','BMI_prep','parity','smk','drk','no_inflam_prep',"cat_carbo",
+             "cat_meat","cat_egg","cat_dairy","cat_vege","cat_fruit", "transit_grp2")
 
 cl <- makeCluster(getOption("cl.cores", 10))
 registerDoSNOW(cl)
 pb <- txtProgressBar(max = nrow(pair_list), style = 3)
 progress <- function(n) setTxtProgressBar(pb, n)
 opts <- list(progress = progress)
-rlt = foreach(ll = 1:nrow(pair_list), 
-              .combine = rbind, 
+rlt = foreach(ll = 1:nrow(pair_list), .combine = rbind, 
               .packages = c('lme4','lmerTest','stringr'),
               .options.snow = opts) %dopar% {
-    blood_name = pair_list[ll, 1]
-    omics_name = pair_list[ll, 2]
-    rule = as.formula(paste(blood_name, '~(1|id)+', omics_name, '+', str_flatten(cov_name, '+')))
-    fit = lmer(rule, data = data_merge, REML = F, weights = wt_A)
-    beta = summary(fit)$coefficients[omics_name, 'Estimate']
-    pv = summary(fit)$coefficients[omics_name, 'Pr(>|t|)']
-    data.frame(blood_name, omics_name, beta, pv)
+  blood_name = pair_list[ll, 1]
+  omics_name = pair_list[ll, 2]
+  rule = as.formula(paste(blood_name, '~(1|id)+', omics_name, '+', str_flatten(cov_name, '+')))
+  fit = lmer(rule, data = data_merge, REML = F, weights = wt_A)
+  beta = summary(fit)$coefficients[omics_name, 'Estimate']
+  pv = summary(fit)$coefficients[omics_name, 'Pr(>|t|)']
+  data.frame(blood_name, omics_name, beta, pv)
 }
 stopCluster(cl)
 close(pb)
 rlt = rlt %>% mutate(source = case_when(str_detect(omics_name, 'contig')~'virus',
-                                        str_detect(omics_name, 'newg')~'bact',
+                                        str_detect(omics_name, '^g\\d+')~'bact',
                                         .default = 'metab'))
 rlt = rlt %>% left_join(blood_info, by = c('blood_name'='varname')) %>% 
-  left_join(binfo %>% select(omics_name = ID, genus = genus2) %>% unique()) %>% 
-  left_join(hostinfo %>% select(omics_name=contig.id, host_name=genus2)) %>% 
+  left_join(binfo, by = c('omics_name'='ID')) %>% 
+  left_join(hostinfo %>% select(omics_name=contig.id, host_name = genus, SILVA_genus:SILVA_lineage)) %>% 
   left_join(minfo, by=c('omics_name'='Index'))
 rlt = rlt %>% mutate(std_name = case_when(!is.na(sugg_cmpd_name) ~ sugg_cmpd_name,
                                           !is.na(genus) ~ genus, .default = omics_name),
                      .after = abbreviation)
 # FDR correction
-rlt = rlt %>% group_by(source) %>% 
-  mutate(pv_FWER = p.adjust(pv, 'bonferroni'),
-         pv_FDR = p.adjust(pv, 'fdr'), .after = pv) %>% 
-  ungroup()
+rlt = rlt %>% mutate(pv_FWER = p.adjust(pv, 'bonferroni'),
+                     pv_FDR = p.adjust(pv, 'fdr'), .after = pv)
 write.xlsx(rlt, 'results/bloodcount_omics_lme_adjwt.xlsx')
 
 # bi-directional mediation analysis MONO-Asp-PTB ----------------------------------------------
 library(mediation)
 # Focus on MONO-realted parameters
 blood_list = c('MONO','MONO_pct','MLR','SIRI')
-# L-Aspartate, L-Asparagine, N-Carbamoyl-L-Aspartate, L-Glutamate
-mlist = c('MEDN0009','MEDN0042','MEDN1306','MEDN0011')
+# L-Aspartate, L-Glutamate
+mlist = c('MEDN0009','MEDN0011')
 data_merge$group = as.numeric(data_merge$group == 'Preterm')
 
 # Asp - MONO - preterm
-cov_name = c('age','BMI_prep','wk','smk','drk','no_inflam_prep') # 使用代谢物wk
+cov_name = c('wk','age','BMI_prep','parity','smk','drk','no_inflam_prep',"cat_carbo",
+             "cat_meat","cat_egg","cat_dairy","cat_vege","cat_fruit", "transit_grp2")
 pair_list = expand.grid(X = mlist, M = blood_list, stringsAsFactors = F)
 rlt = c()
 for (i in 2:3){
@@ -159,22 +163,22 @@ for (i in 2:3){
                   select(id, all_of(blood_list)), by = 'id') %>% 
       data.frame()
     
-    cl <- makeCluster(getOption("cl.cores", 8)) # 自行调整核数
+    cl <- makeCluster(getOption("cl.cores", 6))
     registerDoSNOW(cl)
     pb <- txtProgressBar(max = nrow(pair_list), style = 3)
     progress <- function(n) setTxtProgressBar(pb, n)
     opts <- list(progress = progress)
     rlt_tmp = foreach(ll=1:nrow(pair_list), .combine = rbind, .options.snow = opts,
-                  .packages = c('dplyr','stringr','mediation')) %dopar% {
-                    cbind(period_metab, period_blood, 
-                    tryCatch(
-                      wt.mediation.binary(pair_list$X[ll], pair_list$M[ll], 'group', data_med, cov_name),
-                      error = function(e) {
-                        data.frame(X=pair_list$X[ll], M=pair_list$M[ll], 
-                                   TE=NA, TE.pv=NA, prop=NA, prop.pv=NA, 
-                                   ADE=NA, ADE.pv=NA, ACME=NA, ACME.pv=NA)
-                      }) )
-                  }
+                      .packages = c('dplyr','stringr','mediation')) %dopar% {
+      cbind(period_metab, period_blood, 
+            tryCatch(
+              my.mediation.binary(pair_list$X[ll], pair_list$M[ll], 'group', data_med, cov_name),
+              error = function(e) {
+                data.frame(X=pair_list$X[ll], M=pair_list$M[ll], 
+                           TE=NA, TE.pv=NA, prop=NA, prop.pv=NA, 
+                           ADE=NA, ADE.pv=NA, ACME=NA, ACME.pv=NA)
+              }) )
+    }
     stopCluster(cl)
     close(pb)
     rlt = rbind(rlt, rlt_tmp)
@@ -198,7 +202,7 @@ for (i in 2:3){
                   select(id, all_of(mlist)), by = 'id') %>% 
       data.frame()
     
-    cl <- makeCluster(getOption("cl.cores", 8))
+    cl <- makeCluster(getOption("cl.cores", 6))
     registerDoSNOW(cl)
     pb <- txtProgressBar(max = nrow(pair_list), style = 3)
     progress <- function(n) setTxtProgressBar(pb, n)
@@ -207,7 +211,7 @@ for (i in 2:3){
                       .packages = c('dplyr','stringr','mediation')) %dopar% {
       cbind(period_blood, period_metab, 
             tryCatch(
-              wt.mediation.binary(pair_list$X[ll], pair_list$M[ll], 'group', data_med, cov_name),
+              my.mediation.binary(pair_list$X[ll], pair_list$M[ll], 'group', data_med, cov_name),
               error = function(e) {
                 data.frame(X=pair_list$X[ll], M=pair_list$M[ll], 
                            TE=NA, TE.pv=NA, prop=NA, prop.pv=NA, 

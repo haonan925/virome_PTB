@@ -17,10 +17,10 @@ The scripts are organized and numbered according to the logical flow of the anal
 * **`5_omic_bloodcell.R`**: Bridges the multi-omic signatures with host systemic immune profiles to identify the microbial-metabolic-immune axis in PTB.
 
 ### 2. Predictive Modeling
-* **`6_best_roc.R` & `6_prediction_test.R`**: Machine learning pipeline for classifying PTB and predicting time-to-delivery.
+* **`6_predict_preterm.R` & `6_predict_wk_to_delivery2.R` & `6_predict_wk.R`**: Machine learning pipeline for classifying PTB, and predicting time-to-delivery and gestational age.
 
 ### 3. Visualization Scripts
-* **`plot_fig1.R` to `plot_fig6.R`**: Scripts for synthesizing analytical outputs into all main manuscript figures. 
+* **`plot_fig1.R` to `plot_fig6.R`**: Scripts for synthesizing analytical outputs into all main and supplementary figures. 
 * **`plot_fig2e.ipynb`**: Python-based notebook for specialized circular visualizations.
 
 ### 4. Utilities

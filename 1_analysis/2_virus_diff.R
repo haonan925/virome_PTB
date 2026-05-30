@@ -1,5 +1,5 @@
 ###################################################################################
-# Analyses in Fig 2 and S2
+# Analyses in Fig 2 and S3
 # Viral contig diversity, temporal dynamics, and PTB associations
 ###################################################################################
 library(dplyr)
@@ -27,7 +27,8 @@ datac = datac %>% mutate_at(vlist, z_trans)
 
 # single period
 rlt = c()
-cov_name = c('age','BMI_prep','wk','smk','drk','no_inflam_prep')
+cov_name = c('wk','age','BMI_prep','parity','smk','drk','no_inflam_prep',"transit_grp2",
+             "cat_carbo","cat_meat","cat_egg","cat_dairy","cat_vege","cat_fruit")
 for (t in c('T1','T2','T3')){
   cat(t, '\n')
   cl <- makeCluster(getOption("cl.cores", 8))
@@ -52,13 +53,14 @@ write.xlsx(rlt, 'results/diff_contigs_preterm_mixed.xlsx')
 
 # Correlations among differential viruses -------------------------------------------------------------
 rlt_pool = read.xlsx('results/diff_contigs_preterm_mixed.xlsx')
-vlist = rlt_pool %>% filter(pv_FDR<0.2) %>% pull(exposure) %>% unique()
+vlist = rlt_pool %>% filter(pv_FDR<0.05) %>% pull(exposure) %>% unique()
 vdata = readRDS('data/virome_mixed_relab.rds')
 id_info = readRDS('data/id_cov_long.rds')
 datac = id_info %>% left_join(vdata %>% select(-group))
 datac = datac %>% data.frame() %>% 
   mutate(wt = ifelse(group=='Preterm', 314/6983/0.5, (1 - 314/6983)/0.5))
-cov_name = c('age','wk','BMI_prep','smk','drk','no_inflam_prep')
+cov_name = c('wk','age','BMI_prep','parity','smk','drk','no_inflam_prep',"transit_grp2",
+             "cat_carbo","cat_meat","cat_egg","cat_dairy","cat_vege","cat_fruit")
 cor_grid = expand.grid(vlist, vlist, stringsAsFactors = F) %>% filter(Var1<Var2)
 
 # repeated measured
@@ -75,7 +77,7 @@ write.xlsx(rm_cor, 'results/diff_contigs_correlation.xlsx')
 
 # Temporal variance explained by differential viruses ---------------------------------------------------------
 rlt_pool = read.xlsx('results/diff_contigs_preterm_mixed.xlsx')
-vlist = rlt_pool %>% filter(pv_FDR<0.2) %>% pull(exposure) %>% unique()
+vlist = rlt_pool %>% filter(pv_FDR<0.05) %>% pull(exposure) %>% unique()
 
 vdata = readRDS('data/virome_relab.rds')
 id_info = readRDS('data/id_cov_long.rds')
@@ -88,9 +90,9 @@ fit = adonis2(vdist~wk+period, data = data_tmp, strata = data_tmp$group, permuta
 R2_original=sum(fit$R2[1:2])
 # random set
 set.seed(1111)
-seed_random = sample(1:1e+9, 5e+4)
-cl <- makeCluster(6)
-registerDoParallel(cl)
+seed_random = sample(1:1e+9, 1e+4)
+cl <- makeCluster(8)
+registerDoSNOW(cl)
 R2_random = foreach(seed=seed_random, .packages = c('dplyr','vegan'), .combine = 'c') %dopar% {
   set.seed(seed)
   vlist_random = sample(names(vdata %>% select(contains('contig'))), length(vlist))
@@ -108,12 +110,14 @@ vinfo = read.xlsx('data/virome_family_info.xlsx')
 id_info = readRDS('data/id_cov_long.rds')
 datac = id_info %>% left_join(vdata %>% select(-group))
 datac$group = factor(datac$group, levels = c('Term','Preterm'))
-vlist = setdiff(vinfo$contig.family, c('Other','Unassigned'))
+vlist = vinfo %>% filter(prevalence > 0.2 & mean_abund > 1e-5) %>% 
+  filter(Family != 'Unassigned') %>% pull(Family)
 datac = datac %>% mutate_at(vlist, z_trans)
 
 # single period
 rlt = c()
-cov_name = c('age','BMI_prep','wk','smk','drk','no_inflam_prep')
+cov_name = c('wk','age','BMI_prep','parity','smk','drk','no_inflam_prep',"transit_grp2",
+             "cat_carbo","cat_meat","cat_egg","cat_dairy","cat_vege","cat_fruit")
 for (t in c('T1','T2','T3')){
   cat(t, '\n')
   ntab = foreach(microi=vlist, .packages = c('dplyr','stringr'), .combine = rbind) %do% {
@@ -138,6 +142,7 @@ rlt = rlt %>% group_by(period) %>%
   mutate(pv_FWER = p.adjust(pv, 'bonferroni'),
          pv_FDR = p.adjust(pv, 'BH')) %>% 
   ungroup()
+rlt = rlt %>% left_join(vinfo, by=c('exposure'='Family'))
 write.xlsx(rlt, 'results/diff_virus_family_preterm_arcsinz_01.xlsx')
 
 # Differential viral contigs analyses (PTB subtype) ---------------------------------------------
@@ -156,7 +161,8 @@ datac = datac %>% mutate_at(vlist, z_trans)
 
 # single period
 rlt = c()
-cov_name = c('age','BMI_prep','wk','smk','drk','no_inflam_prep')
+cov_name = c('wk','age','BMI_prep','parity','smk','drk','no_inflam_prep',"transit_grp2",
+             "cat_carbo","cat_meat","cat_egg","cat_dairy","cat_vege","cat_fruit")
 for (t in c('T1','T2','T3')){
   cat(t, '\n')
   cl <- makeCluster(getOption("cl.cores", 8))
@@ -182,5 +188,5 @@ for (t in c('T1','T2','T3')){
 rlt = rlt %>% group_by(period) %>% 
   mutate(pv_FWER = p.adjust(pv, 'bonferroni'),
          pv_FDR = p.adjust(pv, 'BH')) %>% 
-  ungroup() # no sigificant # no sigificant within 170 viral contigs
+  ungroup() # no sigificant
 write.xlsx(rlt, 'results/diff_contigs_Latrogenic_vs_Spontaneous_mixed.xlsx')

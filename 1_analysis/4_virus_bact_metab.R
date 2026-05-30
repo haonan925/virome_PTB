@@ -1,5 +1,5 @@
 ##############################################################################
-# Analyses in Fig 4
+# Analyses in Fig 4 and S6-S8
 # Virome-bacteriome-metabolome integration.
 ##############################################################################
 library(dplyr)
@@ -25,10 +25,11 @@ mlist = minfo %>% filter(sugg_analysis==1 & Level < 2) %>% pull(Index)
 id_info = readRDS('data/id_cov_long.rds')
 datac = id_info %>% left_join(mdata)
 datac$group = factor(datac$group, levels = c('Term','Preterm'))
+cov_name = c('wk','age','BMI_prep','parity','smk','drk','no_inflam_prep',"cat_carbo",
+             "cat_meat","cat_egg","cat_dairy","cat_vege","cat_fruit", "transit_grp2")
 
 # single period
 rlt = c()
-cov_name = c('age','BMI_prep','wk','smk','drk','no_inflam_prep')
 for (t in c('T1','T2','T3')){
   cat(t, '\n')
   cl <- makeCluster(getOption("cl.cores", 8))
@@ -48,7 +49,6 @@ for (t in c('T1','T2','T3')){
 # pooled LMM
 library(lme4)
 library(lmerTest)
-cov_name = c('age','BMI_prep','wk','smk','drk','no_inflam_prep','period')
 for (metai in mlist) {
   if (match(metai, mlist) %% 50 == 0){
     cat('Pooled: ', match(metai, mlist), '/', length(mlist), '\n', sep = '')
@@ -69,22 +69,30 @@ rlt = rlt %>% left_join(minfo, by=c('exposure'='Index'))
 write.xlsx(rlt, 'results/diff_metabolite_preterm_logz.xlsx') 
 
 # Pairwise associations between bacteria/viruses and metabolites ----------------------------------------------
+## discovery -------------------------------------------------------
 id_info = readRDS('data/id_cov_long.rds')
 mdata = readRDS('data/metabolite_merge_logz.rds')
 vdata = readRDS('data/virome_mixed_relab.rds')
 bdata = readRDS('data/16s_clr.rds')
 minfo = read.xlsx('data/metabolites_info_623_THSBC_merge_corrected.xlsx')
 hostinfo = fread('data/hostinfo_iphop.txt')
-binfo = fread('data/g_genus_new.txt')
+binfo = fread('data/g_genus.txt')
 datac = id_info %>% left_join(vdata %>% select(-group)) %>% 
   left_join(bdata) %>% left_join(mdata)
-# differential biomarker
+
+# PTB-associated multi-omics biomarker
 mdiff = read.xlsx('results/diff_metabolite_preterm_logz.xlsx')
 mlist = mdiff %>% filter(pv_FDR<0.05) %>% pull(exposure) %>% unique()
+# HSEA/FDR virus
+gsea_rlt = readRDS('results/gsea_nosign_contig_host.rds')
+gsea_rlt = gsea_rlt %>% filter(padj < 0.1) %>% 
+  filter(pathway %in% c('Klebsiella','Prevotella','Actinomyces','Colidextribacter','Subdoligranulum'))
 vdiff = read.xlsx('results/diff_contigs_preterm_mixed.xlsx')
-vlist = vdiff %>% filter(pv_FDR<0.2) %>% pull(exposure) %>% unique()
+vlist = union(unlist(gsea_rlt$leadingEdge), vdiff %>% filter(pv_FDR<0.05) %>% pull(exposure))
+# HSEA/FDR bact
 bdiff = read.xlsx('results/diff_16s_preterm_clr_iphop_all.xlsx')
-glist = bdiff %>% filter(pv_FDR<0.2) %>% pull(exposure) %>% unique()
+glist = union(c('g10', 'g94', 'g70', 'g129','g9'), bdiff %>% filter(pv_FDR<0.05) %>% pull(exposure))
+
 # IPW for selection bias
 data_merge = datac %>% data.frame() %>% 
   mutate(wt = ifelse(group=='Preterm', 314/6983/0.5, (1 - 314/6983)/0.5)) %>% 
@@ -95,74 +103,75 @@ data_merge = datac %>% data.frame() %>%
 
 # pairwise list
 pair_list = expand.grid(meta_name = mlist, micro_name = c(glist, vlist), stringsAsFactors = F)
-cov_name = c('age','BMI_prep','smk','drk','no_inflam_prep','wk')
+cov_name = c('wk','age','BMI_prep','parity','smk','drk','no_inflam_prep',"cat_carbo",
+             "cat_meat","cat_egg","cat_dairy","cat_vege","cat_fruit", "transit_grp2")
 
 cl <- makeCluster(getOption("cl.cores", 10))
 registerDoSNOW(cl)
 pb <- txtProgressBar(max = nrow(pair_list), style = 3)
 progress <- function(n) setTxtProgressBar(pb, n)
 opts <- list(progress = progress)
-rlt = foreach(ll = 1:nrow(pair_list), 
-              .combine = rbind, 
-              .packages = c('lme4','lmerTest','stringr'),
-              .options.snow = opts) %dopar% {
-  meta_name = pair_list[ll, 1]
-  micro_name = pair_list[ll, 2]
-  rule = as.formula(paste(meta_name, '~(1|id)+', micro_name, '+', str_flatten(cov_name, '+')))
-  fit = lmer(rule, data = data_merge, REML = F, weights = wt_A)
-  beta = summary(fit)$coefficients[micro_name, 'Estimate']
-  se = summary(fit)$coefficients[micro_name, 'Std. Error']
-  pv = summary(fit)$coefficients[micro_name, 'Pr(>|t|)']
-  data.frame(meta_name, micro_name, beta, se, pv)
-}
+rlt = foreach(ll = 1:nrow(pair_list), .combine = rbind, .options.snow = opts, 
+              .packages = c('lme4','lmerTest','stringr')) %dopar% {
+                meta_name = pair_list[ll, 1]
+                micro_name = pair_list[ll, 2]
+                rule = as.formula(paste(meta_name, '~(1|id)+', micro_name, '+', str_flatten(cov_name, '+')))
+                fit = lmer(rule, data = data_merge, REML = F, weights = wt_A)
+                beta = summary(fit)$coefficients[micro_name, 'Estimate']
+                se = summary(fit)$coefficients[micro_name, 'Std. Error']
+                pv = summary(fit)$coefficients[micro_name, 'Pr(>|t|)']
+                data.frame(meta_name, micro_name, beta, se, pv)
+              }
 stopCluster(cl)
 close(pb)
 rlt = rlt %>% mutate(source = case_when(str_detect(micro_name, 'contig')~'virus',
-                                        str_detect(micro_name, 'newg')~'bact'))
-rlt = rlt %>% left_join(binfo %>% select(micro_name = ID, genus = genus2) %>% unique()) %>% 
-  left_join(hostinfo %>% select(micro_name=contig.id, host_name=genus2)) %>% 
+                                        str_detect(micro_name, '^g\\d+')~'bact'))
+rlt = rlt %>% left_join(binfo, by = c('micro_name'='ID')) %>% 
+  left_join(hostinfo %>% select(micro_name=contig.id, host_name = genus, SILVA_genus:SILVA_lineage)) %>% 
   left_join(minfo, by=c('meta_name'='Index'))
-# FDR correction
 rlt = rlt %>% group_by(source) %>% 
   mutate(pv_FWER = p.adjust(pv, 'bonferroni'),
          pv_FDR = p.adjust(pv, 'fdr'), .after = pv) %>% 
   ungroup()
-write.xlsx(rlt, 'results/metab_micro_lme_adjwt_new.xlsx')
+write.xlsx(rlt, 'results/metab_micro_lme_adjwt_core_micro.xlsx')
 
-# Pairwise associations in validation subcohort ----------------------------------------------
+## validation ----------------------------------------------
 id_info = readRDS('data/validation_id_cov_long.rds')
 mdata = readRDS('data/validation_metabolite_merge_logz.rds')
 vdata = readRDS('data/validation_virome_mixed_relab.rds') # same transformation
 bdata = readRDS('data/validation_16s_clr.rds')
 minfo = read.xlsx('data/metabolites_info_623_THSBC_merge_corrected.xlsx')
 hostinfo = fread('data/hostinfo_iphop.txt')
-binfo = fread('data/validation_g_genus_new.txt')
+binfo = fread('data/g_genus.txt')
 datac = id_info %>% left_join(vdata) %>% 
   left_join(bdata %>% select(-batch, -sample_id)) %>% 
   left_join(mdata %>% select(-batch, -sample_id))
 datac = datac %>% tidyr::drop_na() %>% 
   group_by(id) %>% filter(n()==3) %>% ungroup() # 108*3
-# case id for IPW in validation subcohort
 icp_list = read.xlsx('../ICP菌群/data/TSBC_omics_disease_info_7281.xlsx')
 icp_list = icp_list %>% filter(ICP==1) %>% pull(id)
 
-# differential metabolites # 34
-df = read.xlsx('results/diff_metabolite_preterm_logz.xlsx')
-mlist = df %>% filter(pv_FDR<0.05) %>% pull(exposure) %>% unique()
-# differential viral contigs # 170
-rlt_pool = read.xlsx('results/diff_contigs_preterm_mixed.xlsx')
-rlt_pool = rlt_pool %>% filter(pv_FDR < 0.2) %>% rename(contig.id=exposure)
-vlist = unique(rlt_pool %>% pull(contig.id))
+# PTB-associated multi-omics biomarker
+mdiff = read.xlsx('results/diff_metabolite_preterm_logz.xlsx')
+mlist = mdiff %>% filter(pv_FDR<0.05) %>% pull(exposure) %>% unique()
+# HSEA/FDR virus
+gsea_rlt = readRDS('results/gsea_nosign_contig_host.rds')
+gsea_rlt = gsea_rlt %>% filter(padj < 0.1) %>% 
+  filter(pathway %in% c('Klebsiella','Prevotella','Actinomyces','Colidextribacter','Subdoligranulum'))
+vdiff = read.xlsx('results/diff_contigs_preterm_mixed.xlsx')
+vlist = union(unlist(gsea_rlt$leadingEdge), vdiff %>% filter(pv_FDR<0.05) %>% pull(exposure))
+# HSEA/FDR bact
+bdiff = read.xlsx('results/diff_16s_preterm_clr_iphop_all.xlsx')
+glist = union(c('g10', 'g94', 'g70', 'g129','g9'), bdiff %>% filter(pv_FDR<0.05) %>% pull(exposure))
+
 # Evaluating validation data distribution
-# Removing features with SD < 0.5*SD in the discovery subcohort
+# Removing features with SD = 0
 contig_type = read.xlsx('results/virome_abundance_table.xlsx')
 val_summary = data.frame(contig.id = vlist,
                          mean = vdata %>% select(all_of(vlist)) %>% colMeans(),
                          sd = apply(vdata %>% select(all_of(vlist)), 2, sd)) %>% 
   left_join(contig_type %>% select(contig.id, type))
-vlist = val_summary %>% filter(sd > 0.5) %>% pull(contig.id) # 97
-bdiff = read.xlsx('results/diff_16s_preterm_clr_iphop_all.xlsx')
-glist = bdiff %>% filter(pv_FDR<0.2) %>% pull(exposure) %>% unique()
+vlist = val_summary %>% filter(sd > 0) %>% pull(contig.id) # 136
 
 # IPW in validation subcohort
 case_prevalence = 458/7281
@@ -175,52 +184,48 @@ data_merge = datac %>% data.frame() %>%
   ungroup()
 
 pair_list = expand.grid(meta_name = mlist, micro_name = c(glist, vlist), stringsAsFactors = F)
-cov_name = c('age','BMI_prep','smk','drk','no_inflam_prep','wk')
+cov_name = c('wk','age','BMI_prep','parity','smk','drk','no_inflam_prep',"cat_carbo",
+             "cat_meat","cat_egg","cat_dairy","cat_vege","cat_fruit", "transit_grp2")
 
 cl <- makeCluster(getOption("cl.cores", 10))
 registerDoSNOW(cl)
 pb <- txtProgressBar(max = nrow(pair_list), style = 3)
 progress <- function(n) setTxtProgressBar(pb, n)
 opts <- list(progress = progress)
-rlt = foreach(ll = 1:nrow(pair_list), 
-              .combine = rbind, 
-              .packages = c('lme4','lmerTest','stringr'),
-              .options.snow = opts) %dopar% {
-    meta_name = pair_list[ll, 1]
-    micro_name = pair_list[ll, 2]
-    rule = as.formula(paste(meta_name, '~(1|id)+', micro_name, '+', str_flatten(cov_name, '+')))
-    fit = lmer(rule, data = data_merge, REML = F, weights = wt_A)
-    beta = summary(fit)$coefficients[micro_name, 'Estimate']
-    se = summary(fit)$coefficients[micro_name, 'Std. Error']
-    pv = summary(fit)$coefficients[micro_name, 'Pr(>|t|)']
-    data.frame(meta_name, micro_name, beta, se, pv)
+rlt = foreach(ll = 1:nrow(pair_list), .combine = rbind, .options.snow = opts,
+              .packages = c('lme4','lmerTest','stringr')) %dopar% {
+  meta_name = pair_list[ll, 1]
+  micro_name = pair_list[ll, 2]
+  rule = as.formula(paste(meta_name, '~(1|id)+', micro_name, '+', str_flatten(cov_name, '+')))
+  fit = lmer(rule, data = data_merge, REML = F, weights = wt_A)
+  beta = summary(fit)$coefficients[micro_name, 'Estimate']
+  se = summary(fit)$coefficients[micro_name, 'Std. Error']
+  pv = summary(fit)$coefficients[micro_name, 'Pr(>|t|)']
+  data.frame(meta_name, micro_name, beta, se, pv)
 }
 stopCluster(cl)
 close(pb)
 rlt = rlt %>% mutate(source = case_when(str_detect(micro_name, 'contig')~'virus',
-                                        str_detect(micro_name, 'newg')~'bact'))
-rlt = rlt %>% left_join(binfo %>% select(micro_name = ID, genus = genus2) %>% unique()) %>% 
-  left_join(hostinfo %>% select(micro_name=contig.id, host_name=genus2)) %>% 
+                                        str_detect(micro_name, '^g\\d+')~'bact'))
+rlt = rlt %>% left_join(binfo, by = c('micro_name'='ID')) %>% 
+  left_join(hostinfo %>% select(micro_name=contig.id, host_name = genus, SILVA_genus:SILVA_lineage)) %>% 
   left_join(minfo, by=c('meta_name'='Index'))
-# FDR correction
 rlt = rlt %>% group_by(source) %>% 
   mutate(pv_FWER = p.adjust(pv, 'bonferroni'),
          pv_FDR = p.adjust(pv, 'fdr'), .after = pv) %>% 
   ungroup()
-write.xlsx(rlt, 'results/metab_micro_lme_adjwt_validation_new.xlsx')
+write.xlsx(rlt, 'results/metab_micro_lme_adjwt_validation_core_micro.xlsx')
 
-# Pairwise associations meta-analysis ------------------------------------
+## meta-analysis ------------------------------------
 # Pairwise associations in discovery subcohort
-rlt_lme = read.xlsx('results/metab_micro_lme_adjwt_new.xlsx')
+rlt_lme = read.xlsx('results/metab_micro_lme_adjwt_core_micro.xlsx')
 vm_cor = rlt_lme %>% filter(source == 'virus')
 bm_cor = rlt_lme %>% filter(source == 'bact')
-vm_cor = vm_cor %>% filter(pv_FDR < 0.05) # 720
-# write.xlsx(vm_cor, 'results/corr_virus_metab_lme_adjwt.xlsx')
-bm_cor = bm_cor %>% filter(pv_FDR < 0.05) # 42
-# write.xlsx(bm_cor, 'results/corr_bact_metab_lme_adjwt.xlsx')
+vm_cor = vm_cor %>% filter(pv_FDR < 0.05) # 480/5495
+bm_cor = bm_cor %>% filter(pv_FDR < 0.05) # 51/700
 
 # Pairwise associations in validation subcohort
-val_lme = read.xlsx('results/metab_micro_lme_adjwt_validation_new.xlsx')
+val_lme = read.xlsx('results/metab_micro_lme_adjwt_validation_core_micro.xlsx')
 vm_cor = val_lme %>% filter(source == 'virus')
 bm_cor = val_lme %>% filter(source == 'bact')
 vm_cor_discovery = rlt_lme %>% filter(source == 'virus') %>% filter(pv_FDR < 0.05)
@@ -238,7 +243,7 @@ meta_2c = rlt_2c %>% group_by(micro_name, meta_name, sugg_cmpd_name) %>%
          Q_stat = metafor$QE, Q_pv = metafor$QEp, Q_df = metafor$k - 1) %>% 
   ungroup() %>% select(-metafor) %>% 
   mutate(pv_FDR = p.adjust(pv, 'fdr'))
-write.xlsx(meta_2c, 'results/corr_virus_metab_lme_metafor_validated.xlsx')
+write.xlsx(meta_2c, 'results/corr_virus_metab_lme_metafor_validated_core_micro.xlsx')
 
 # meta-analysis for bacteria-metabolite associations
 rlt_2c = bm_cor_discovery %>% mutate(source='Discovery') %>% 
@@ -251,46 +256,237 @@ meta_2c = rlt_2c %>% group_by(micro_name, meta_name, sugg_cmpd_name) %>%
          Q_stat = metafor$QE, Q_pv = metafor$QEp, Q_df = metafor$k - 1) %>% 
   ungroup() %>% select(-metafor) %>% 
   mutate(pv_FDR = p.adjust(pv, 'fdr'))
-write.xlsx(meta_2c, 'results/corr_bact_metab_lme_metafor_validated.xlsx')
+write.xlsx(meta_2c, 'results/corr_bact_metab_lme_metafor_validated_core_micro.xlsx')
 
-# virus-metabolite biological link ------------------------------
-# 1. Filter by significant pairwise associations
-vm_cor = read.xlsx('results/metab_micro_lme_adjwt_new.xlsx')
-vm_cor = vm_cor %>% filter(source=='virus' & pv_FDR < 0.05)
-vm_val = read.xlsx('results/corr_virus_metab_lme_metafor_validated.xlsx')
-vm_val = vm_val %>% filter(pv_FDR < 0.05 & Q_pv > 0.05)
+# Bacteria/viruses -> metabolites interaction -------------------------------------------------
+## discovery -----------------------------------------------
+id_info = readRDS('data/id_cov_long.rds')
+mdata = readRDS('data/metabolite_merge_logz.rds')
+vdata = readRDS('data/virome_mixed_relab.rds')
+bdata = readRDS('data/16s_clr.rds')
+minfo = read.xlsx('data/metabolites_info_623_THSBC_merge_corrected.xlsx')
+hostinfo = fread('data/hostinfo_iphop.txt')
+binfo = fread('data/g_genus.txt')
+datac = id_info %>% left_join(vdata %>% select(-group)) %>% 
+  left_join(bdata) %>% left_join(mdata)
+cov_name = c('wk','age','BMI_prep','parity','smk','drk','no_inflam_prep',"cat_carbo",
+             "cat_meat","cat_egg","cat_dairy","cat_vege","cat_fruit", "transit_grp2")
+# PTB-associated multi-omics biomarker # metabolites
+mdiff = read.xlsx('results/diff_metabolite_preterm_logz.xlsx')
+mlist = mdiff %>% filter(pv_FDR<0.05) %>% pull(exposure) %>% unique()
+# HSEA-enriched viruses
+gsea_rlt = readRDS('results/gsea_nosign_contig_host.rds')
+gsea_rlt = gsea_rlt %>% filter(padj < 0.1) %>% 
+  filter(pathway %in% c('Klebsiella','Prevotella','Actinomyces','Colidextribacter','Subdoligranulum'))
+vlist = unique(unlist(gsea_rlt$leadingEdge))
+# HSEA-enriched bacteria
+glist = c('g10', 'g94', 'g70', 'g129','g9')
+
+# IPW for selection bias
+data_merge = datac %>% data.frame() %>% 
+  mutate(wt = ifelse(group=='Preterm', 314/6983/0.5, (1 - 314/6983)/0.5)) %>% 
+  group_by(period) %>% 
+  mutate(wt_A = wt * n()/sum(wt),
+         wt_B = wt * sum(wt)/sum(wt^2)) %>% 
+  ungroup() %>% 
+  select(id, period, wt_A, all_of(c(cov_name, mlist, glist, vlist))) %>% 
+  tidyr::drop_na()
+
+rlt_r2 = c()
+for (k in 1:length(mlist)){
+  for (bacti in glist){
+    cat(sprintf('#### %s | %s (%d/%d) ####\n', format(Sys.time()), bacti, k, length(mlist)))
+    meta_name = mlist[k]
+    bname = case_match(bacti, 'g10'~'g__Prevotella', 'g94'~'g__Klebsiella',
+                       'g70'~"g__Actinomyces", 'g129'~"g__Colidextribacter",
+                       'g9'~"g__Subdoligranulum")
+    vmatch = intersect(vlist, hostinfo %>% filter(SILVA_genus==bname) %>% pull(contig.id))
+    # get virome PC5
+    PC_vir = get_PC(data_merge %>% select(all_of(vmatch)), thre = 0, ndim = 5)
+    names(PC_vir$df) = paste0('v', bacti, names(PC_vir$df))
+    data_tmp = bind_cols(data_merge, PC_vir$df)
+    # NULL model
+    rule_null = as.formula(paste(meta_name, '~(1|id)+', str_flatten(cov_name, '+')))
+    fit_null = lmer(rule_null, data = data_tmp, weights = wt_A)
+    R2_null = MuMIn::r.squaredGLMM(fit_null)[1]
+    # Virus model
+    rule_virus = as.formula(paste(meta_name, '~(1|id)+', str_flatten(c(names(PC_vir$df), cov_name), '+')))
+    fit_virus = lmer(rule_virus, data = data_tmp, weights = wt_A)
+    R2_virus = MuMIn::r.squaredGLMM(fit_virus)[1] - R2_null
+    pv_virus = anova(fit_virus, fit_null)[2, 'Pr(>Chisq)']
+    # Bacteria model
+    rule_bact = as.formula(paste(meta_name, '~(1|id)+', str_flatten(c(bacti, cov_name), '+')))
+    fit_bact = lmer(rule_bact, data = data_tmp, weights = wt_A)
+    R2_bact = MuMIn::r.squaredGLMM(fit_bact)[1] - R2_null
+    pv_bact = anova(fit_bact, fit_null)[2, 'Pr(>Chisq)']
+    # Bacteria + Virus model
+    rule_add = as.formula(paste(meta_name, '~(1|id)+', str_flatten(c(names(PC_vir$df), bacti, cov_name), '+')))
+    fit_add = lmer(rule_add, data = data_tmp, weights = wt_A)
+    R2_add = MuMIn::r.squaredGLMM(fit_add)[1] - R2_null
+    pv_add = anova(fit_add, fit_null)[2, 'Pr(>Chisq)']
+    # Bacteria * Virus PC1 model
+    rule_inter = as.formula(paste(meta_name, '~(1|id)+',paste0('v',bacti,'PC1:',bacti,'+'), str_flatten(c(names(PC_vir$df), bacti, cov_name), '+')))
+    fit_inter = lmer(rule_inter, data = data_tmp, weights = wt_A)
+    R2_inter = MuMIn::r.squaredGLMM(fit_inter)[1] - R2_null
+    pv_inter = anova(fit_inter, fit_add)[2, 'Pr(>Chisq)']
+    pv_total = anova(fit_inter, fit_null)[2, 'Pr(>Chisq)']
+    # R2 summary
+    R2_virus_net = R2_add - R2_bact
+    R2_bact_net = R2_add - R2_virus
+    R2_both = R2_virus + R2_bact - R2_add
+    R2_both2 = R2_both + R2_inter - R2_add
+    tmp_rlt = data.frame(meta_name, genus=bname, 
+                         R2_virus_net, R2_bact_net, R2_both, R2_both2,
+                         R2_virus, R2_bact, R2_add, R2_inter, 
+                         pv_virus, pv_bact, pv_add, pv_inter, pv_total)
+    rlt_r2 = rbind(rlt_r2, tmp_rlt)
+  }
+}
+rlt_r2 = rlt_r2 %>% left_join(minfo, by=c('meta_name'='Index'))
+rlt_r2 = rlt_r2 %>% relocate(sugg_cmpd_name, .after=meta_name)
+write.xlsx(rlt_r2, 'results/total_micro_to_metab_lmeR2_adjwt.xlsx')
+
+## validation -----------------------------------------------------------
+id_info = readRDS('data/validation_id_cov_long.rds')
+mdata = readRDS('data/validation_metabolite_merge_logz.rds')
+vdata = readRDS('data/validation_virome_mixed_relab.rds') # same transformation
+bdata = readRDS('data/validation_16s_clr.rds')
+minfo = read.xlsx('data/metabolites_info_623_THSBC_merge_corrected.xlsx')
+hostinfo = fread('data/hostinfo_iphop.txt')
+binfo = fread('data/g_genus.txt')
+datac = id_info %>% left_join(vdata) %>% 
+  left_join(bdata %>% select(-batch, -sample_id)) %>% 
+  left_join(mdata %>% select(-batch, -sample_id))
+datac = datac %>% tidyr::drop_na() %>% 
+  group_by(id) %>% filter(n()==3) %>% ungroup() # 108*3
+icp_list = read.xlsx('../ICP菌群/data/TSBC_omics_disease_info_7281.xlsx')
+icp_list = icp_list %>% filter(ICP==1) %>% pull(id)
+
+cov_name = c('wk','age','BMI_prep','parity','smk','drk','no_inflam_prep',"cat_carbo",
+             "cat_meat","cat_egg","cat_dairy","cat_vege","cat_fruit", "transit_grp2")
+# PTB-associated multi-omics biomarker # metabolites
+mdiff = read.xlsx('results/diff_metabolite_preterm_logz.xlsx')
+mlist = mdiff %>% filter(pv_FDR<0.05) %>% pull(exposure) %>% unique()
+# HSEA-enriched viruses
+gsea_rlt = readRDS('results/gsea_nosign_contig_host.rds')
+gsea_rlt = gsea_rlt %>% filter(padj < 0.1) %>% 
+  filter(pathway %in% c('Klebsiella','Prevotella','Actinomyces','Colidextribacter','Subdoligranulum'))
+vlist = unique(unlist(gsea_rlt$leadingEdge))
+# HSEA-enriched bacteria
+glist = c('g10', 'g94', 'g70', 'g129','g9')
+
+# Evaluating validation data distribution
+# Removing features with SD = 0
+contig_type = read.xlsx('results_v1/virome_abundance_table.xlsx')
+val_summary = data.frame(contig.id = vlist,
+                         mean = vdata %>% select(all_of(vlist)) %>% colMeans(),
+                         sd = apply(vdata %>% select(all_of(vlist)), 2, sd)) %>% 
+  left_join(contig_type %>% select(contig.id, type))
+vlist = val_summary %>% filter(sd > 0) %>% pull(contig.id) # 120
+
+# IPW for selection bias
+case_prevalence = 458/7281
+case_prop = mean(datac$id %in% icp_list)
+data_merge = datac %>% data.frame() %>% 
+  mutate(wt = ifelse(id %in% icp_list, case_prevalence/case_prop, (1 - case_prevalence)/(1- case_prop))) %>% 
+  group_by(period) %>% 
+  mutate(wt_A = wt * n()/sum(wt),
+         wt_B = wt * sum(wt)/sum(wt^2)) %>% 
+  ungroup() %>% 
+  select(id, period, wt_A, all_of(c(cov_name, mlist, glist, vlist))) %>% 
+  tidyr::drop_na()
+
+rlt_r2 = c()
+for (k in 1:length(mlist)){
+  for (bacti in glist){
+    cat(sprintf('#### %s | %s (%d/%d) ####\n', format(Sys.time()), bacti, k, length(mlist)))
+    meta_name = mlist[k]
+    bname = case_match(bacti, 'g10'~'g__Prevotella', 'g94'~'g__Klebsiella',
+                       'g70'~"g__Actinomyces", 'g129'~"g__Colidextribacter",
+                       'g9'~"g__Subdoligranulum")
+    vmatch = intersect(vlist, hostinfo %>% filter(SILVA_genus==bname) %>% pull(contig.id))
+    # get virome PC5
+    PC_vir = get_PC(data_merge %>% select(all_of(vmatch)), thre = 0, ndim = 5)
+    names(PC_vir$df) = paste0('v', bacti, names(PC_vir$df))
+    data_tmp = bind_cols(data_merge, PC_vir$df)
+    # NULL model
+    rule_null = as.formula(paste(meta_name, '~(1|id)+', str_flatten(cov_name, '+')))
+    fit_null = lmer(rule_null, data = data_tmp, weights = wt_A)
+    R2_null = MuMIn::r.squaredGLMM(fit_null)[1]
+    # Virus model
+    rule_virus = as.formula(paste(meta_name, '~(1|id)+', str_flatten(c(names(PC_vir$df), cov_name), '+')))
+    fit_virus = lmer(rule_virus, data = data_tmp, weights = wt_A)
+    R2_virus = MuMIn::r.squaredGLMM(fit_virus)[1] - R2_null
+    pv_virus = anova(fit_virus, fit_null)[2, 'Pr(>Chisq)'] # 自动拟合ML
+    # Bacteria model
+    rule_bact = as.formula(paste(meta_name, '~(1|id)+', str_flatten(c(bacti, cov_name), '+')))
+    fit_bact = lmer(rule_bact, data = data_tmp, weights = wt_A)
+    R2_bact = MuMIn::r.squaredGLMM(fit_bact)[1] - R2_null
+    pv_bact = anova(fit_bact, fit_null)[2, 'Pr(>Chisq)']
+    # Bacteria + Virus model
+    rule_add = as.formula(paste(meta_name, '~(1|id)+', str_flatten(c(names(PC_vir$df), bacti, cov_name), '+')))
+    fit_add = lmer(rule_add, data = data_tmp, weights = wt_A)
+    R2_add = MuMIn::r.squaredGLMM(fit_add)[1] - R2_null
+    pv_add = anova(fit_add, fit_null)[2, 'Pr(>Chisq)']
+    # Bacteria * Virus PC1 model
+    rule_inter = as.formula(paste(meta_name, '~(1|id)+',paste0('v',bacti,'PC1:',bacti,'+'), str_flatten(c(names(PC_vir$df), bacti, cov_name), '+')))
+    fit_inter = lmer(rule_inter, data = data_tmp, weights = wt_A)
+    R2_inter = MuMIn::r.squaredGLMM(fit_inter)[1] - R2_null
+    pv_inter = anova(fit_inter, fit_add)[2, 'Pr(>Chisq)']
+    pv_total = anova(fit_inter, fit_null)[2, 'Pr(>Chisq)']
+    # R2 summary
+    R2_virus_net = R2_add - R2_bact
+    R2_bact_net = R2_add - R2_virus
+    R2_both = R2_virus + R2_bact - R2_add
+    R2_both2 = R2_both + R2_inter - R2_add
+    tmp_rlt = data.frame(meta_name, genus=bname, R2_virus_net, R2_bact_net, R2_both, R2_both2,
+                         R2_virus, R2_bact, R2_add, R2_inter, 
+                         pv_virus, pv_bact, pv_add, pv_inter, pv_total)
+    rlt_r2 = rbind(rlt_r2, tmp_rlt)
+  }
+}
+rlt_r2 = rlt_r2 %>% left_join(minfo, by=c('meta_name'='Index'))
+rlt_r2 = rlt_r2 %>% relocate(sugg_cmpd_name, .after=meta_name)
+write.xlsx(rlt_r2, 'results/total_micro_to_metab_lmeR2_adjwt_validation.xlsx')
+
+# Virus-metabolite biological link ------------------------------
+# 1. Filter by HSEA/FDR virus
+gsea_rlt = readRDS('results/gsea_nosign_contig_host.rds')
+gsea_rlt = gsea_rlt %>% filter(padj < 0.1) %>% 
+  filter(pathway %in% c('Klebsiella','Prevotella','Actinomyces','Colidextribacter','Subdoligranulum'))
+vdiff = read.xlsx('results/diff_contigs_preterm_mixed.xlsx')
+vlist = union(unlist(gsea_rlt$leadingEdge), vdiff %>% filter(pv_FDR<0.05) %>% pull(exposure))
+
 # 2. filter by cumulative probability > 0.9
-virus_func = fread('data/enzyme_result_with_probability_merge.csv')
 ec_info = fread('data/ec_info.csv')
 ec_info = ec_info %>% select(ID, name, reaction:website)
-virus_func = virus_func %>% 
+virus_func = fread('data/enzyme_result/enzyme_result_with_probability_merge.csv')
+virus_func = virus_func %>% filter(contig.id %in% vlist) %>% 
   mutate(score = FirstProbability*SecondProbability*ThirdProbability) %>% 
   mutate(score = ifelse(ThirdProbability==1, score, score*FourthProbability)) %>% 
   select(Accession, contig.id, score, FinalResult:other_names) %>% 
   filter(score > 0.9)
 virus_func = virus_func %>% left_join(ec_info, by = c('FinalResult'='ID'))
+n_distinct(virus_func$FinalResult) # 196 EC
+n_distinct(virus_func$contig.id) # 117 virus
 
-# Pathway-enriched metabolites + Virus-associated metabolites 
-enrich_index = c('MEDN0009','MEDN0042','MEDN1306','MEDN0011','MEDN0074','MEDP0012')
-cor_sel = vm_cor %>% filter(meta_name %in% enrich_index) %>%
-  group_by(micro_name) %>%
-  summarise(cmpd = str_flatten(metab_std_name(sugg_cmpd_name), ', '))
-check_list = cor_sel %>% inner_join(virus_func, by=c('micro_name'='contig.id')) %>% 
-  arrange(cmpd, micro_name, FinalResult)
 # manual check: Enzyme-catalyzed reactions
-check_list_short = unique(check_list %>% select(FinalResult:website))
-mterm = c("aspa", "gluta", "orni")
-pattern = str_flatten(mterm, "|")
-check_cols = c("reaction", "comment", "accepted_name", "other_names")
-without_terms <- check_list_short %>%
-  filter(
-    if_all(all_of(check_cols),
-           ~ !str_detect(coalesce(.x, ""), regex(pattern, ignore_case = TRUE)))
+check_list = virus_func %>% select(FinalResult:comment) %>% unique()
+check_list = check_list %>%
+  mutate(
+    EC_level3 = str_extract(FinalResult, "^\\d+\\.\\d+\\.\\d+"),
+    module = case_when(
+      # Peptidases
+      str_starts(EC_level3, "3\\.4\\.") ~ "Peptidases",
+      # Aspartate metabolism
+      FinalResult %in% c("2.6.1.1", "2.1.3.2", "6.3.4.5", "1.4.3.16", "6.3.1.1", "6.3.5.4", "1.2.1.11") ~ "Aspartate metabolism",
+      # Glutamate-coupled aminotransferases
+      str_starts(EC_level3, "2\\.6\\.1") & FinalResult!='2.6.1.119' ~ "Glutamate-coupled aminotransferases",
+      # Nucleotide metabolism
+      FinalResult %in% c("1.3.1.14", "1.3.98.1", "1.17.4.1", "1.1.98.6", "2.1.1.45", "2.1.1.148", "3.6.1.23", "2.7.4.8", "2.7.4.25") ~ "Nucleotide metabolism",
+      TRUE ~ "Other AMGs"
+    ), .before = FinalResult
   )
-with_terms <- check_list_short %>%
-  filter(
-    if_any(all_of(check_cols),
-           ~ str_detect(coalesce(.x, ""), regex(pattern, ignore_case = TRUE)))
-  )
-check_list = check_list %>% filter(FinalResult %in% with_terms$FinalResult)
-write.xlsx(check_list, 'structure_docking/biological_link_check_list.xlsx')
+virus_func = virus_func %>% select(Accession:FinalResult) %>% left_join(check_list)
+write.xlsx(virus_func, 'results/enzyme_predict_ec196.xlsx')
+
