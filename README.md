@@ -25,3 +25,6 @@ The scripts are organized and numbered according to the logical flow of the anal
 
 ### 4. Utilities
 * **`help_func.R`**: Central utility script containing helper functions for data cleaning, statistical transformations, and visualization configurations used across the project.
+
+## Data Availability
+The raw virome metagenomic and 16S rRNA sequencing data generated in this study have been deposited in the National Genomics Data Center (NGDC, https://ngdc.cncb.ac.cn/) under accession numbers CRA036881 and CRA014766, respectively. The raw metabolomics data, clinical metadata, and preprocessed virome and 16S rRNA-derived bacterial datasets are available in the NGDC under accession number OMIX018659. Source data underlying the figures are provided in the Supplementary Data files.
