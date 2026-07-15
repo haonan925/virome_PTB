@@ -19,9 +19,9 @@ select = dplyr::select
 library(lme4); library(lmerTest); library(pbkrtest)
 df0 = fread('data/exp/VLP_number.txt')
 df = df0 %>% mutate(number = log10(number))
-wilcox.test(number~group, data = df %>% filter(time=='T1'))
-wilcox.test(number~group, data = df %>% filter(time=='T2'))
-wilcox.test(number~group, data = df %>% filter(time=='T3'))
+wilcox.test(number~group, data = df %>% filter(time=='T1')) # 0.038
+wilcox.test(number~group, data = df %>% filter(time=='T2')) # 0.910
+wilcox.test(number~group, data = df %>% filter(time=='T3')) # 0.684
 
 fit0 = lmer(number~(1|sample)+group+time, data = df, REML = F)
 fit1 = lmer(number~(1|sample)+group*time, data = df, REML = F)
@@ -43,8 +43,8 @@ ggplot(df, aes(x=time, y=number, fill = group))+
   scale_color_manual(values = col_group)+
   scale_y_continuous(breaks = seq(6.5, 8.5, 0.5), limits = c(6.4,8.8), expand = c(0,0))+
   geom_signif(xmin = c(0.825, 1.825, 2.825), xmax = c(1.175, 2.175, 3.175),
-              y_position = rep(8.6, 3), annotations = c("*", "NS", "NS"),
-              tip_length=0.015, size=0.35, textsize = 3.3)+
+              y_position = rep(8.6, 3), annotations = c("0.038", "0.910", "0.684"),
+              tip_length=0.015, size=0.35, textsize = 3.3, vjust = -0.2)+
   labs(y=expression("Fecal VLP count ("*log[10]*", "*g^{-1}*")"),
        x="")+
   theme_classic(base_line_size = 0.5)+
@@ -55,7 +55,8 @@ ggplot(df, aes(x=time, y=number, fill = group))+
         axis.ticks.length = unit(1.5, 'mm'), 
         legend.title = element_blank(),
         legend.direction = 'horizontal',
-        legend.position = 'top')
+        legend.position = 'top',
+        plot.background = element_blank())
 ggsave('graph/fig2a_VLP_boxplot.pdf', width = 3, height = 2.9)
 
 # fig2b/S3a Alpha diversity ----------------------------------------
@@ -185,10 +186,11 @@ for (t in c('T1','T2','T3')){
     df = rbind(df, data.frame(period=t, group=g, dist=vdist[lower.tri(vdist)]))
   }
 }
-# statistical testing # T1<0.01 T2/T3<0.001
+# statistical testing # T1=5.37e-03; T2=5.21e-32; T3=3.43e-17
 df %>% group_by(period) %>% 
   do(test = wilcox.test(.$dist~.$group)) %>% 
-  pull(test)
+  do(pv = format.pval(.data$test$p.value, digits = 3, eps = 1e-100)) %>% 
+  pull(pv)
 
 # get median and bootstrap 95% CI
 library(boot)
@@ -225,6 +227,7 @@ ggplot(df_med, aes(x=period, fill=group, group=group))+
         legend.title = element_blank(), legend.key.size = unit(4,'mm'),
         legend.position = 'top', legend.direction = 'horizontal')
 ggsave('graph/fig2c_time_trend_braydist.pdf', width = 2.6, height = 2.9)
+
 
 # fig2d/2e PCoA of viral community composition (robust.aitchison) -------------------------------------
 vdata = readRDS('data/virome_relab.rds')
@@ -633,7 +636,7 @@ anova(fit0, fit1, type=2, ddf="Kenward-Roger") #INT 0.5888
 
 df_trend = df_preterm %>% mutate(period = as.numeric(str_remove(period, 'T')))
 fit = lmer(shanno_virus~(1|id)+period+age+BMI_prep+parity+smk+drk+no_inflam_prep+cat_carbo+cat_meat+cat_egg+cat_dairy+cat_vege+cat_fruit+transit_grp2, 
-           data = df_trend %>% filter(reason_preterm=='Latrogenic'), REML = F)
+           data = df_trend %>% filter(reason_preterm=='Iatrogenic'), REML = F)
 summary(fit) # INT 0.72440
 fit = lmer(shanno_virus~(1|id)+period+age+BMI_prep+parity+smk+drk+no_inflam_prep+cat_carbo+cat_meat+cat_egg+cat_dairy+cat_vege+cat_fruit+transit_grp2, 
            data = df_trend %>% filter(reason_preterm=='Spontaneous'), REML = F)
@@ -641,7 +644,7 @@ summary(fit) #INT 0.88438
 
 df_T2 = df_preterm; df_T2$period = relevel(factor(df_T2$period), ref='T2')
 fit = lmer(shanno_virus~(1|id)+period+age+BMI_prep+parity+smk+drk+no_inflam_prep+cat_carbo+cat_meat+cat_egg+cat_dairy+cat_vege+cat_fruit+transit_grp2, 
-           data = df_T2 %>% filter(reason_preterm=='Latrogenic'), REML = F)
+           data = df_T2 %>% filter(reason_preterm=='Iatrogenic'), REML = F)
 summary(fit) #INT T1T2 0.2649, T1T3 0.6727, T2T3 0.4541
 fit = lmer(shanno_virus~(1|id)+period+age+BMI_prep+parity+smk+drk+no_inflam_prep+cat_carbo+cat_meat+cat_egg+cat_dairy+cat_vege+cat_fruit+transit_grp2, 
            data = df_T2 %>% filter(reason_preterm=='Spontaneous'), REML = F)
@@ -690,7 +693,7 @@ anova(fit0, fit1, type=2, ddf="Kenward-Roger") #INT 0.2347
 
 df_trend = df_preterm %>% mutate(period = as.numeric(str_remove(period, 'T')))
 fit = lmer(richness_virus~(1|id)+period+age+BMI_prep+parity+smk+drk+no_inflam_prep+cat_carbo+cat_meat+cat_egg+cat_dairy+cat_vege+cat_fruit+transit_grp2, 
-           data = df_trend %>% filter(reason_preterm=='Latrogenic'), REML = F)
+           data = df_trend %>% filter(reason_preterm=='Iatrogenic'), REML = F)
 summary(fit) # INT 0.1207
 fit = lmer(richness_virus~(1|id)+period+age+BMI_prep+parity+smk+drk+no_inflam_prep+cat_carbo+cat_meat+cat_egg+cat_dairy+cat_vege+cat_fruit+transit_grp2, 
            data = df_trend %>% filter(reason_preterm=='Spontaneous'), REML = F)
@@ -698,7 +701,7 @@ summary(fit) #INT 0.20174
 
 df_T2 = df_preterm; df_T2$period = relevel(factor(df_T2$period), ref='T2')
 fit = lmer(richness_virus~(1|id)+period+age+BMI_prep+parity+smk+drk+no_inflam_prep+cat_carbo+cat_meat+cat_egg+cat_dairy+cat_vege+cat_fruit+transit_grp2, 
-           data = df_preterm %>% filter(reason_preterm=='Latrogenic'), REML = F)
+           data = df_preterm %>% filter(reason_preterm=='Iatrogenic'), REML = F)
 summary(fit) #INT T1T2 0.1405, T1T3 0.1056, T2T3 0.9098
 fit = lmer(richness_virus~(1|id)+period+age+BMI_prep+parity+smk+drk+no_inflam_prep+cat_carbo+cat_meat+cat_egg+cat_dairy+cat_vege+cat_fruit+transit_grp2, 
            data = df_preterm %>% filter(reason_preterm=='Spontaneous'), REML = F)
@@ -735,7 +738,7 @@ p2 = ggplot(df_preterm, aes(x=reason_preterm, y=richness_virus, fill = period, c
         legend.direction = 'horizontal',
         legend.position = 'none')
 p1 + p2
-ggsave('graph/figS3c_alphadiv_Latrogenic_vs_Spontaneous_boxplot.pdf', width = 6, height = 2.5)
+ggsave('graph/figS3c_alphadiv_Iatrogenic_vs_Spontaneous_boxplot.pdf', width = 6, height = 2.5)
 
 # figS3d Beta diversity by PTB subtype -----
 vdata = readRDS('data/virome_relab.rds')
@@ -877,7 +880,7 @@ p4 = ggplot(df_pcoa, aes(x=PCoA1, y=PCoA2))+
         legend.margin = margin(1,1,1,1,'mm'),
         legend.background = element_rect(fill='transparent'))
 (p1|p2|p3|p4) & theme(plot.background = element_blank())
-ggsave('graph/figS3d_RACS_pcoa_Latrogenic_vs_Spontaneous_scatterplot.pdf', width = 11.7, height = 3.2)
+ggsave('graph/figS3d_RACS_pcoa_Iatrogenic_vs_Spontaneous_scatterplot.pdf', width = 11.7, height = 3.2)
 
 
 # figS3e Differential viral family analyses ------------------------------------------

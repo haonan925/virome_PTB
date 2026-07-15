@@ -154,7 +154,7 @@ vdata = readRDS('data/virome_mixed_relab.rds')
 datac = id_info %>% left_join(vdata %>% select(-group)) %>% relocate(reason_preterm, .after = group)
 # within PTB cases
 datac = datac %>% filter(group=='Preterm' & !is.na(reason_preterm))
-datac$reason_preterm = factor(datac$reason_preterm, levels = c('Latrogenic','Spontaneous'))
+datac$reason_preterm = factor(datac$reason_preterm, levels = c('Iatrogenic','Spontaneous'))
 table(datac %>% select(period, reason_preterm))
 vlist = names(vdata %>% select(contains('contig')))
 datac = datac %>% mutate_at(vlist, z_trans)
@@ -189,4 +189,4 @@ rlt = rlt %>% group_by(period) %>%
   mutate(pv_FWER = p.adjust(pv, 'bonferroni'),
          pv_FDR = p.adjust(pv, 'BH')) %>% 
   ungroup() # no sigificant
-write.xlsx(rlt, 'results/diff_contigs_Latrogenic_vs_Spontaneous_mixed.xlsx')
+write.xlsx(rlt, 'results/diff_contigs_Iatrogenic_vs_Spontaneous_mixed.xlsx')

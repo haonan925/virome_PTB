@@ -122,7 +122,7 @@ p3 = ggplot(df3, aes(x = 3, y = prop, fill = type)) +
   theme(legend.position = 'bottom',
         legend.title = element_blank(),
         legend.key.size = unit(4,'mm'),
-        legend.text = element_text(size=8, margin = margin(l = 0.5, r = 0, unit = 'mm')),
+        legend.text = element_text(size=6.5, margin = margin(l = 0.5, r = 0, unit = 'mm')),
         plot.background = element_blank())
 ggsave('graph/fig1c_virus_type.pdf', width = 3.8, height = 2)
 
@@ -155,9 +155,9 @@ ggplot(df, aes(x = x, y = y, color = group, group = sample))+
        y = "Number of viral contigs") +
   theme_bw(base_rect_size = 0.4)+
   theme(
-    axis.title = element_text(size = 12),
+    axis.title = element_text(size = 11),
     axis.text = element_text(color = 'black', size = 10),
-    strip.text = element_text(size = 12, color = 'black'),
+    strip.text = element_text(size = 11, color = 'black'),
     legend.position = c(1, 0), legend.justification = c(1,0),
     legend.title = element_blank(), legend.background = element_blank(),
     legend.text = element_text(size=9.5),
@@ -431,13 +431,14 @@ dist_period = sapply(1:nrow(within_period), function(k) vdist[within_period[k,1]
 
 df = rbind(data.frame(type='Within individual', dist=dist_id),
            data.frame(type='Within period', dist=dist_period))
-wilcox.test(df$dist~df$type)
+format.pval(wilcox.test(df$dist~df$type)$p.value, digits = 3, eps = 1e-100) # 5.82e-62
 p3 = ggplot(df, aes(x=type, y=dist, color=type))+
   geom_boxplot()+
   scale_color_manual(values = c('#1d2d44','#8daa9d'))+
   geom_signif(comparisons = list(c("Within individual", "Within period")), 
-              annotations = c('***'), vjust = 0.5)+
+              annotations = "5.82 %*% 10^{-62}", vjust = 0, parse = T)+
   labs(y = 'Bray-Curtis dissimilarity')+
+  coord_cartesian(clip = 'off')+
   theme_classic(base_line_size = 0.5)+
   theme(axis.title.x = element_blank(),
         axis.title.y = element_text(size = 10, color = "black", 
@@ -461,13 +462,14 @@ dist_period = sapply(1:nrow(within_period), function(k) vdist[within_period[k,1]
 
 df = rbind(data.frame(type='Within individual', dist=dist_id),
            data.frame(type='Within period', dist=dist_period))
-wilcox.test(df$dist~df$type)
+format.pval(wilcox.test(df$dist~df$type)$p.value, digits = 3, eps = 1e-100) # 7.27e-54
 p4 = ggplot(df, aes(x=type, y=dist, color=type))+
   geom_boxplot()+
   scale_color_manual(values = c('#1d2d44','#8daa9d'))+
   geom_signif(comparisons = list(c("Within individual", "Within period")), 
-              annotations = c('***'), vjust = 0.5)+
+              annotations = "7.27 %*% 10^{-54}", vjust = 0, parse = T)+
   labs(y = 'Bray-Curtis dissimilarity')+
+  coord_cartesian(clip = 'off')+
   theme_classic(base_line_size = 0.5)+
   theme(axis.title.x = element_blank(),
         axis.title.y = element_text(size = 10, color = "black", 

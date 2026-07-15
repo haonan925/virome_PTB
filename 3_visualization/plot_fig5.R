@@ -112,11 +112,11 @@ ggraph(g, layout = layout_custom)+
                      edge_width = 0.2, strength = 1) +
   geom_node_point(aes(fill = type, color=type, size = Freq), alpha = 0.9, shape=21)+
   geom_node_text(aes(label = std_name, filter = (type=='Blood cell\nparameters')),
-                 angle = -40, hjust = 0, vjust = 1.3, size = 3.5) +
+                 angle = -40, hjust = 0, vjust = 1.3, size = 3) +
   geom_node_text(aes(label = std_name, filter = (type=='Metabolites')),
-                 angle = -40, hjust = 0, vjust = 1.2, size = 3.5) +
+                 angle = -40, hjust = 0, vjust = 1.2, size = 3) +
   geom_node_text(aes(label = std_name, filter = (type=='Bacteria')),
-                 angle = -40, hjust = 0, vjust = 1.2, size = 3.5, fontface='italic') +
+                 angle = -40, hjust = 0, vjust = 1.2, size = 3, fontface='italic') +
   scale_y_continuous(limits = c(-2.5, 2))+
   scale_x_continuous(expand = c(0.1, 0))+
   scale_color_manual(values = col_node, breaks = c('Metabolites','Bacteria','Blood cell\nparameters','Viruses'), name = 'Nodes') +
@@ -125,7 +125,8 @@ ggraph(g, layout = layout_custom)+
   scale_edge_color_manual(values = c('#ee7c6e','#3971AA'), breaks = c('Positive', 'Negative'), name = 'Coefficients') +
   guides(fill = guide_legend(order = 1), color = guide_legend(order = 1))+
   theme_void() + 
-  theme(legend.position = c(0.91,0.21), legend.justification = c(1, 0))
+  theme(legend.position = c(0.91,0.21), legend.justification = c(1, 0),
+        legend.title = element_text(size=10), legend.text = element_text(size=9))
 ggsave('graph/fig5a_bloodcount_omic_lme.pdf', width = 10, height = 4, device = cairo_pdf)
 
 # fig5b MONO-Asp-PTB mediation analysis ----------------------------------------------------
@@ -324,9 +325,9 @@ df1 <- df %>% group_by(sample,time) %>% summarise(mean = mean(conc))
 df1 <- left_join(df1, df_group, by="sample") %>% 
   mutate(group = str_to_sentence(group),
          time = case_match(time, 'A'~'T1', 'B'~'T2', 'C'~'T3'))
-wilcox.test(mean~group, data = df1 %>% filter(time=='T1'))
-wilcox.test(mean~group, data = df1 %>% filter(time=='T2'))
-wilcox.test(mean~group, data = df1 %>% filter(time=='T3'))
+wilcox.test(mean~group, data = df1 %>% filter(time=='T1')) # 0.780
+wilcox.test(mean~group, data = df1 %>% filter(time=='T2')) # 0.968
+wilcox.test(mean~group, data = df1 %>% filter(time=='T3')) # 0.004
 
 col_group = colorspace::lighten(c('#7eabcb','#f591b6'), amount = 0.05)
 ggplot(df1, aes(x=time, y=mean, fill = group))+
@@ -338,8 +339,8 @@ ggplot(df1, aes(x=time, y=mean, fill = group))+
   scale_color_manual(values = col_group)+
   scale_y_continuous(limits = c(0, 110), expand = c(0,1))+
   geom_signif(xmin = c(0.825, 1.825, 2.825), xmax = c(1.175, 2.175, 3.175),
-              y_position = rep(104, 3), annotations = c("NS", "NS", "*"),
-              tip_length=0.015, size=0.35, textsize = 3.3)+
+              y_position = rep(104, 3), annotations = c("0.780", "0.968", "0.004"),
+              tip_length=0.015, size=0.35, textsize = 3.3, vjust = -0.2)+
   labs(x="",y="IL-6 (pg/ml)")+
   theme_classic(base_line_size = 0.5)+
   theme(axis.title.x = element_blank(),
@@ -349,7 +350,8 @@ ggplot(df1, aes(x=time, y=mean, fill = group))+
         axis.ticks.length = unit(1.5, 'mm'), 
         legend.title = element_blank(),
         legend.direction = 'horizontal',
-        legend.position = 'top')
+        legend.position = 'top',
+        plot.background = element_blank())
 ggsave('graph/fig5d_IL6_elisa_boxplot.pdf', width = 3, height = 2.9)
 
 
@@ -371,8 +373,9 @@ ggplot(df.1,aes(x=group,y=result,fill=group))+
   geom_boxplot(width=0.4, alpha=0.6, outlier.size = 0.5)+
   scale_fill_manual(values = col_group)+
   scale_y_continuous(expand = c(0.15,0))+
-  stat_compare_means(aes(group = group),method = "wilcox.test",paired = F,
-                     size=3,label = "p.format",label.x.npc = "center", hjust = 0.5)+ 
+  stat_compare_means(aes(group = group, label = sprintf("italic(P) == %.3f", as.numeric(..p..))),
+                     method = "wilcox.test", paired = FALSE, size = 3, 
+                     label.x.npc = "center", hjust = 0.5, parse = TRUE)+
   facet_wrap(.~target,scale="free_y")+
   labs(y = 'ΔCt (target - β-actin)')+
   theme_bw()+

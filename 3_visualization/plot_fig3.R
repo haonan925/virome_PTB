@@ -67,7 +67,7 @@ for (taxon_i in unique(df$taxon)){
     labs(fill=name_list$taxon[1])+
     theme_void() +
     theme(legend.position = "right",
-          legend.justification = c(0, 0.75),
+          legend.justification = c(0, 1),
           legend.box.just = "left",
           legend.text = element_text(face = "italic"))
   legend_list[[taxon_i]] = get_legend(legend_plot)
@@ -82,24 +82,42 @@ legend_plot = ggplot(name_list, aes(x = 1, y = count, fill = name)) +
         legend.box.just = "left")
 legend_list[['Others']] = get_legend(legend_plot)
 
-layout <- "
-AAABE
-AAACF
-AAADG
-"
-p1 + legend_list$Phylum+legend_list$Class+legend_list$Order + 
-  legend_list$Family+legend_list$Genus+legend_list$Others +
-  plot_layout(design = layout)&
-  theme(legend.text = element_text(size=8), 
-        legend.key.size = unit(1,'mm'),
-        legend.title = element_text(size=9))
-ggsave('graph/fig3a_virus_host_summary.pdf', width = 7.8, height = 5)
+leg_col1 <- wrap_elements(legend_list$Phylum) / 
+  wrap_elements(legend_list$Class) / 
+  wrap_elements(legend_list$Order)
+leg_col2 <- wrap_elements(legend_list$Family) / 
+  wrap_elements(legend_list$Genus) / 
+  wrap_elements(legend_list$Others)
+
+(wrap_elements(p1) | leg_col1 | leg_col2)+
+  plot_layout(widths = c(2.5,1,1))&
+  theme(legend.text = element_text(size=10), 
+        legend.key.size = unit(0.8,'mm'),
+        legend.title = element_text(size=10.5),
+        plot.background = element_blank())
+ggsave('graph/fig3a_virus_host_summary.pdf', width = 6.7, height = 4.5)
 
 # fig3b/S5a/S5b Alpha diversity correlations --------------------------------------------------------
 std_label <- function(label){
   label = str_replace(label, 'p', 'P')
   label = sub("(\\b[+-]?(?:\\d*\\.\\d+|\\d+\\.\\d*|\\d+)\\b)", "'\\1'", label, perl = TRUE)
   return(label)
+}
+format_cor_label <- function(r, p) {
+  r_str <- paste0("italic(r) == ", sprintf("'%.3f'", r))
+  p_str <- sapply(p, function(x) {
+    if (is.na(x)) return("NA")
+    if (x < 0.001) {
+      sci_val <- sprintf("%.2e", x)
+      parts <- strsplit(sci_val, "e")[[1]]
+      coef_part <- parts[1]
+      exp_part <- as.integer(parts[2]) 
+      return(paste0("italic(P) == '", coef_part, "' %*% 10^{", exp_part, "}"))
+    } else {
+      return(paste0("italic(P) == ", sprintf("'%.3f'", x)))
+    }
+  })
+  return(paste(r_str, p_str, sep = " ~ `,` ~ "))
 }
 library(ggpubr)
 library(lme4); library(lmerTest); library(pbkrtest)
@@ -154,11 +172,16 @@ ggplot(df, aes(richness_bact, richness_virus))+
   geom_smooth(method='lm', alpha = 0.3, color='#494574')+
   facet_grid(group~period)+
   scale_y_continuous(limits = c(-3, 3.8))+
-  stat_cor(aes(label = paste(std_label(..r.label..), std_label(..p.label..), sep = "~`,`~")),
-           method = "spearman", color='black',
-           r.accuracy = 0.001, p.accuracy = 0.001, 
-           label.x = -2.4, label.y = 3.4 , show.legend = F, 
-           cor.coef.name = "r", output.type = 'expression')+
+  # stat_cor(aes(label = paste(std_label(..r.label..), std_label(..p.label..), sep = "~`,`~")),
+  #          method = "spearman", color='black',
+  #          r.accuracy = 0.001, p.accuracy = 0.001, 
+  #          label.x = -2.4, label.y = 3.4 , show.legend = F, 
+  #          cor.coef.name = "r", output.type = 'expression')+
+  stat_cor(aes(label = format_cor_label(..r.., ..p..)), 
+           r.digits = 5, p.digits = 5,
+           method = "spearman", color = 'black', size = 3.4, 
+           label.x = -2.6, label.y = 3.4, show.legend = FALSE, 
+           output.type = 'expression')+
   labs(x='Rank normalized richness (bacterial genera)', y='Rank normalized richness (viral contigs)')+
   theme_bw()+
   theme(
@@ -178,11 +201,16 @@ ggplot(df, aes(richness_bact, richness_virus))+
   scale_color_manual(values = col_group)+
   scale_x_continuous(limits = c(-3,3), expand = c(0,0.1), breaks = seq(-2,2,2))+
   scale_y_continuous(limits = c(-3,3.8))+
-  stat_cor(aes(label = paste(std_label(..r.label..), std_label(..p.label..), sep = "~`,`~")),
-           method = "spearman", color='black', size = 3.3,
-           r.accuracy = 0.001, p.accuracy = 0.001, 
-           label.x = -2.3, label.y = 3.4 , show.legend = F, 
-           cor.coef.name = "r", output.type = 'expression')+
+  # stat_cor(aes(label = paste(std_label(..r.label..), std_label(..p.label..), sep = "~`,`~")),
+  #          method = "spearman", color='black', size = 3.3,
+  #          r.accuracy = 0.001, p.accuracy = 0.001, 
+  #          label.x = -2.3, label.y = 3.4 , show.legend = F, 
+  #          cor.coef.name = "r", output.type = 'expression')+
+  stat_cor(aes(label = format_cor_label(..r.., ..p..)),
+           r.digits = 5, p.digits = 5,
+           method = "spearman", color = 'black', size = 3.08,
+           label.x = -2.8, label.y = 3.4, show.legend = FALSE, 
+           output.type = 'expression')+
   labs(x='Rank normalized richness (bacterial genera)', 
        y='Rank normalized richness\n(viral contigs)')+
   theme_bw()+
@@ -196,7 +224,8 @@ ggplot(df, aes(richness_bact, richness_virus))+
         axis.ticks.length = unit(1.5, 'mm'),
         axis.title = element_text(size = 11, color = "black", vjust = 1.9),
         axis.text = element_text(size = 9, color = "black"),
-        strip.text = element_text(size = 12, color = 'black'))
+        strip.text = element_text(size = 12, color = 'black'),
+        plot.background = element_blank())
 ggsave('graph/fig3b_richness_bact_virus_3period.pdf', width = 5.5, height = 2.3)
 
 # fig3c Procrustes analysis ---------------------------------------------------------
