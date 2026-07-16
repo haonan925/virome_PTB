@@ -1,4 +1,4 @@
-# Longitudinal dynamics of the maternal gut virome associates with metabolic features of preterm birth
+# Longitudinal dynamics of the maternal gut virome associate with metabolic features of preterm birth
 
 This repository contains the R and Python source code for the computational analysis and visualization presented in our study on the temporal dynamics of the maternal gut virome and its multi-omic interactions during pregnancy.
 
